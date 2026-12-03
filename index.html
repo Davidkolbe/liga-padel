@@ -198,7 +198,7 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
     <div class="temporada" id="temporada"></div>
     <button class="yo" id="btnYo"></button>
   </header>
-  <div class="estado" id="estado"><span id="estadoTxt"></span><button id="btnActualizar">↻ Actualizar</button></div>
+  <div class="estado" id="estado"><span id="estadoTxt"></span><span style="display:flex;gap:14px"><button id="btnSugerir">💡 Sugerencias</button><button id="btnActualizar">↻ Actualizar</button></span></div>
 
   <main>
     <section id="v-ranking">
@@ -1397,6 +1397,27 @@ function pintarVista(){ ({ranking:pintarRanking,apuntar:pintarApuntar,piques:pin
 function pintarTodo(){ pintarCabecera(); pintarVista(); }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>ver(b.dataset.v));
 $('btnActualizar').onclick=()=>sincronizar();
+$('btnSugerir').onclick=()=>abrirSugerencias();
+/* ---- sugerencias: van a una pestaña de la hoja que solo ve David ---- */
+function abrirSugerencias(){
+  abiertoP='sugerencias';
+  let h=`<div class="tit"><h2>💡 Sugerencias</h2><button class="cerrar" data-cerrarP aria-label="Cerrar">✕</button></div>
+    <p class="sub" style="margin-top:0">¿Qué le falta a la app o qué cambiarías? Lo lee David.</p>`;
+  if(!E.yo) h+=`<p class="sub" style="margin-top:12px">Para mandar una, primero elige quién eres (arriba, en «Elegir»).</p>`;
+  else h+=`<textarea id="txtSug" maxlength="500" placeholder="Por ejemplo: que se pueda elegir el día del partido…"></textarea>
+    <div class="sub" id="cuentaSug" style="text-align:right">0 / 500</div>
+    <button class="btn" id="btnEnviarSug" style="width:100%;margin-top:10px" disabled>Enviar</button>`;
+  $('hojaPCaja').innerHTML=h; $('hojaP').classList.remove('oculto');
+  if(!E.yo) return;
+  const t=$('txtSug'); t.focus();
+  t.addEventListener('input',()=>{ $('cuentaSug').textContent=t.value.length+' / 500'; $('btnEnviarSug').disabled=t.value.trim().length<3; });
+  $('btnEnviarSug').onclick=async()=>{
+    const texto=t.value.trim(); if(texto.length<3) return;
+    $('btnEnviarSug').disabled=true; $('btnEnviarSug').textContent='Enviando…';
+    const ok=await enviar({accion:'sugerencia',por:E.yo,texto}, ()=>{}, '¡Gracias! Le ha llegado a David.');
+    if(ok) cerrarPartido(); else if($('btnEnviarSug')){ $('btnEnviarSug').disabled=false; $('btnEnviarSug').textContent='Enviar'; }
+  };
+}
 $('btnYo').onclick=()=>{ if(E.yo) verFicha(E.yo); else entrada(); };
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden && E.codigo && Date.now()-(E.actualizado||0)>30000) sincronizar(); });
 
