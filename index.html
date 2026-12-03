@@ -7,12 +7,12 @@
 <meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Liga pádel">
+<meta name="apple-mobile-web-app-title" content="PÁDEL FARRA">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icono-192.png">
-<title>Liga del Grupo</title>
+<title>PÁDEL FARRA</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&display=swap">
 <style>
@@ -218,7 +218,7 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
 
 <div class="app oculto" id="app">
   <header>
-    <h1 id="tituloLiga">Liga del Grupo</h1>
+    <h1 id="tituloLiga">PÁDEL FARRA</h1>
     <div class="temporada" id="temporada"></div>
     <button class="yo" id="btnYo"></button>
   </header>
@@ -337,8 +337,8 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
         <h2>🎾 Americano</h2>
         <p class="sub" style="margin:-4px 0 10px">Elige quién juega. La app monta las rondas cambiando de pareja y de rival todo lo posible. Lo lleva el móvil de quien organiza.</p>
         <div class="chips" id="amChips"></div>
-        <div class="nuevo"><input id="amNuevo" placeholder="Alguien más: nombre o apodo" maxlength="20" autocomplete="off" aria-label="Nombre o apodo de alguien nuevo"><button class="btn sec peq" data-nuevo="am" data-modo="inv">Invitado</button><button class="btn sec peq" data-nuevo="am" data-modo="liga">A la liga</button></div>
-        <p class="sub" style="margin:4px 0 0">Invitado: juega hoy y sus partidos no cuentan para el ranking. A la liga: se queda como uno más.</p>
+        <div class="nuevo"><input id="amNuevo" placeholder="Alguien más: nombre o apodo" maxlength="20" autocomplete="off" aria-label="Nombre o apodo de alguien nuevo"><button class="btn sec peq" data-nuevo="am" data-modo="inv">Invitado</button><button class="btn sec peq" data-nuevo="am" data-modo="liga">Al ranking</button></div>
+        <p class="sub" style="margin:4px 0 0">Invitado: juega hoy y sus partidos no cuentan para el ranking. Al ranking: se queda como uno más.</p>
         <div style="display:flex;gap:10px;margin-top:12px;align-items:center;flex-wrap:wrap">
           <label class="sub">Formato <select id="amFormato"><option value="americano">Americano</option><option value="mexicano">Mexicano</option></select></label>
           <label class="sub">Rondas <select id="amRondas"></select></label>
@@ -366,8 +366,8 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
         </div>
         <p class="sub" id="toAyuda" style="margin:0 0 8px"></p>
         <div class="chips" id="toChips"></div>
-        <div class="nuevo"><input id="toNuevo" placeholder="Alguien más: nombre o apodo" maxlength="20" autocomplete="off" aria-label="Nombre o apodo de alguien nuevo"><button class="btn sec peq" data-nuevo="to" data-modo="inv">Invitado</button><button class="btn sec peq" data-nuevo="to" data-modo="liga">A la liga</button></div>
-        <p class="sub" style="margin:4px 0 0">Invitado: juega hoy y sus partidos no cuentan para el ranking. A la liga: se queda como uno más.</p>
+        <div class="nuevo"><input id="toNuevo" placeholder="Alguien más: nombre o apodo" maxlength="20" autocomplete="off" aria-label="Nombre o apodo de alguien nuevo"><button class="btn sec peq" data-nuevo="to" data-modo="inv">Invitado</button><button class="btn sec peq" data-nuevo="to" data-modo="liga">Al ranking</button></div>
+        <p class="sub" style="margin:4px 0 0">Invitado: juega hoy y sus partidos no cuentan para el ranking. Al ranking: se queda como uno más.</p>
         <div id="toParejas" style="margin-top:10px"></div>
         <div id="toFormatos"></div>
         <button class="btn full" id="toMontar" style="margin-top:12px">Montar torneo y horario</button>
@@ -404,11 +404,11 @@ const CLAVE = DEMO ? 'padel-demo-v2' : 'padel-liga-v1';
 
 /* ============ ESTADO ============ */
 let JUGADORES = [], NOMBRE = {};
-let LIGA = 'Liga del Grupo';
+let LIGA = 'PÁDEL FARRA';
 let TEMPORADA = {nombre:'Temporada', ini:'2000-01-01', fin:'2999-12-31'};
 const nom = p => NOMBRE[p] || '¿?';
 function ponerJugadores(l){ JUGADORES = l; NOMBRE = Object.fromEntries(l.concat((typeof E!=='undefined'&&E&&E.invitados)||[]).map(j=>[j.id,j.n])); }
-function ponerCfg(c){ c=c||{}; LIGA = c.liga || 'Liga del Grupo';
+function ponerCfg(c){ c=c||{}; LIGA = c.liga || 'PÁDEL FARRA';
   TEMPORADA = {nombre:c.temporada||'Temporada', ini:c.inicio||'2000-01-01', fin:c.fin||'2999-12-31'}; }
 const activos = () => JUGADORES.filter(j=>j.activo!==false);
 const esInvitado = id => String(id).startsWith('inv-');
@@ -435,7 +435,7 @@ function datosEjemplo(){
   const ay=new Date(hoy); ay.setDate(ay.getDate()-1); ay.setHours(20,0,0,0);
   partidos.push({id:'s'+(++n),fecha:ay.toISOString(),a:['p10','p4'],b:['p7','p1'],sets:[[6,4],[3,6],[7,5]],estado:'pend',por:'p10'});
   const fin=new Date(hoy); fin.setDate(fin.getDate()+28);
-  return {jugadores:jug, partidos, cfg:{liga:'Liga del Grupo', temporada:'Temporada de ejemplo', inicio:ini.toISOString().slice(0,10), fin:fin.toISOString().slice(0,10)}};
+  return {jugadores:jug, partidos, cfg:{liga:'PÁDEL FARRA', temporada:'Temporada de ejemplo', inicio:ini.toISOString().slice(0,10), fin:fin.toISOString().slice(0,10)}};
 }
 
 let E = cargar();
@@ -474,9 +474,10 @@ function aplicar(j){
   ponerJugadores(E.jugadores); ponerCfg(E.cfg); guardar();
 }
 let cargando=false;
-async function sincronizar(){
+async function sincronizar(fresco){
   if(DEMO || !E.codigo || cargando || enVuelo) return; cargando=true; pintarEstado('Actualizando…');
-  try{ aplicar(await api({accion:'leer'})); if(!$('app').classList.contains('oculto')) pintarTodo(); }
+  // fresco (botón ↻ Actualizar): lee la hoja de verdad, no la copia rápida
+  try{ aplicar(await api({accion:'leer', fresco:fresco||undefined})); if(!$('app').classList.contains('oculto')) pintarTodo(); }
   catch(e){ errorRed(e); }
   finally{ cargando=false; pintarEstado(); }
 }
@@ -696,7 +697,7 @@ function pintarRanking(){
 function avisoWhatsApp(m){
   const w=empate(m)?-1:ganador(m), A=listaNombres(m.a), B=listaNombres(m.b), mc=marcador(m).replace(/\s+/g,' ');
   const que = m.inacabado ? `${A} contra ${B}, ${mc} (sin terminar)` : w===0 ? `${A} ganan a ${B}, ${mc}` : `${B} ganan a ${A}, ${mc.split(' ').map(s=>s.split('-').reverse().join('-')).join(' ')}`;
-  const txt=`He apuntado en la liga de pádel${m.amistoso?' un amistoso (no cuenta para el ranking)':''}: ${que}. Si no fue así, tenéis 24 h para decirlo en la app 👉 ${location.origin}${location.pathname}`;
+  const txt=`He apuntado en PÁDEL FARRA${m.amistoso?' un amistoso (no cuenta para el ranking)':''}: ${que}. Si no fue así, tenéis 24 h para decirlo en la app 👉 ${location.origin}${location.pathname}`;
   return 'https://wa.me/?text='+encodeURIComponent(txt);
 }
 /** La porra de un partido ya jugado: quién acertó y quién no. */
@@ -994,9 +995,9 @@ function alCalendario(p){
   const utc=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
   const tx=s=>String(s).replace(/\\/g,'\\\\').replace(/[,;]/g,m=>'\\'+m).replace(/\n/g,'\\n');
   const quedada=p.tipo==='quedada';
-  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Liga del Grupo//ES','BEGIN:VEVENT','UID:'+p.id+'@liga-padel','DTSTAMP:'+utc,
+  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//PADEL FARRA//ES','BEGIN:VEVENT','UID:'+p.id+'@liga-padel','DTSTAMP:'+utc,
     'DTSTART:'+loc(d),'DTEND:'+loc(f),'SUMMARY:'+tx((quedada?'🍻 ':'🎾 Pádel: ')+(quedada?(p.titulo||'Quedada'):listaNombres(p.jugadores))),
-    p.sitio?'LOCATION:'+tx(p.sitio):'', 'DESCRIPTION:'+tx('Desde la app de la liga: '+urlApp()),'END:VEVENT','END:VCALENDAR'].filter(Boolean).join('\r\n');
+    p.sitio?'LOCATION:'+tx(p.sitio):'', 'DESCRIPTION:'+tx('Desde la app de PÁDEL FARRA: '+urlApp()),'END:VEVENT','END:VCALENDAR'].filter(Boolean).join('\r\n');
   try{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar'})); a.download=(quedada?'quedada':'partido-padel')+'.ics'; document.body.appendChild(a); a.click(); a.remove();
     toast('Ábrelo y dale a «Añadir al calendario».'); }catch(e){ toast('No he podido crear el evento.'); }
 }
@@ -1258,7 +1259,7 @@ $('btnCompartir').onclick=()=>{
 };
 function textoCronica(){
   const D=datosCronica(); const L=[];
-  L.push(`📰 *La crónica de la ${LIGA}*`, `${D.partidos} partidos en los últimos 7 días`, '');
+  L.push(`📰 *La crónica de ${LIGA}*`, `${D.partidos} partidos en los últimos 7 días`, '');
   L.push('🏆 *Arriba del todo*'); ['🥇','🥈','🥉'].forEach((m,i)=>{const p=D.ord[i]; if(p) L.push(`${m} ${nom(p)} · ${D.R[p]}`);});
   if(D.premios.length){ L.push('', `🎖️ *Los premios de ${D.mes}* (se cierran el ${D.cierre})`); D.premios.forEach(pr=>L.push(`${pr.ico} ${pr.tit}: ${listaNombres(pr.quien)}${pr.k==='mata'?' ('+pr.det.split(' · ').pop()+')':''}`)); }
   const contadas=E.partidos.filter(m=>m.cronica && m.estado!=='rechazado' && t(m.fecha)>Date.now()-7*DIA).sort((x,y)=>t(x.fecha)-t(y.fecha));
@@ -1290,7 +1291,7 @@ async function anadirPersona(nombre, modo, alAnadir){
   const ok=await enviar({accion:'nuevoJugador', nombre, por:E.yo},
     ()=>{ const pre=(JUGADORES[0]?.id||'j').replace(/\d+/g,''), max=Math.max(0,...JUGADORES.map(j=>parseInt(String(j.id).replace(/\D/g,''),10)||0));
           E.jugadores.push({id:pre+(max+1), n:nombre, activo:true}); ponerJugadores(E.jugadores); },
-    nombre+' ya está en la liga, con 1000 puntos');
+    nombre+' ya está en el ranking, con 1000 puntos');
   if(ok){ const nuevo=JUGADORES.find(j=>!antes.has(j.id)); if(nuevo) alAnadir(nuevo.id); }
   return ok;
 }
@@ -1902,7 +1903,7 @@ function ver(v){ if(v!=='apuntar') apProximo=null; vista=v; document.querySelect
 function pintarVista(){ ({ranking:pintarRanking,apuntar:pintarApuntar,piques:pintarPiques,cronica:pintarCronica,americano:pintarAmericano,torneo:pintarTorneo,vitrina:pintarVitrina,ficha:pintarFicha})[vista](); }
 function pintarTodo(){ pintarCabecera(); pintarVista(); }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>ver(b.dataset.v));
-$('btnActualizar').onclick=()=>sincronizar();
+$('btnActualizar').onclick=()=>sincronizar(true);
 $('btnSugerir').onclick=()=>abrirSugerencias();
 /* ---- sugerencias: van a una pestaña de la hoja que solo ve David ---- */
 function abrirSugerencias(){
@@ -1999,7 +2000,7 @@ if(cEnlace){
   if(cEnlace===E.codigo) arrancar();
   else {
     E.codigo=cEnlace;
-    $('entrada').classList.remove('oculto'); $('entradaDentro').innerHTML='<div class="bola"></div><h1>Liga del Grupo</h1><p>Entrando…</p>';
+    $('entrada').classList.remove('oculto'); $('entradaDentro').innerHTML='<div class="bola"></div><h1>PÁDEL FARRA</h1><p>Entrando…</p>';
     api({accion:'leer'}).then(j=>{ aplicar(j); arrancar(); })
       .catch(e=>{ if(e&&e.message==='codigo'){ E.codigo=null; guardar(); toast('El código del enlace no vale. Pídelo en el grupo.'); } entrada(); });
   }
