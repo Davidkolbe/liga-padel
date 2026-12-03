@@ -183,8 +183,8 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
         <p class="sub" style="margin:10px 0 0">Todos empiezan en 1000. Ganar a gente de arriba da más puntos y perder con los de abajo quita más. Si no juegas, no bajas.</p>
       </div>
       <div class="card">
-        <h2>🎖️ Premios de esta semana</h2>
-        <p class="sub" style="margin:-4px 0 8px">No solo gana el que más sabe. Se cierran el domingo por la noche.</p>
+        <h2>🎖️ Premios de esta quincena</h2>
+        <p class="sub" id="premiosCierre" style="margin:-4px 0 8px">No solo gana el que más sabe.</p>
         <div id="premios"></div>
         <button class="btn sec full" data-ir="vitrina" style="margin-top:10px">🏆 Ver la vitrina</button>
       </div>
@@ -204,7 +204,7 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
     <section id="v-vitrina" class="oculto">
       <div class="card">
         <h2>🏆 Vitrina</h2>
-        <p class="sub" style="margin:-4px 0 10px">Los trofeos de cada uno: los de cada semana, los de cada mes y, al acabar la temporada, los de la temporada. Si empatan más de tres, ese premio queda desierto.</p>
+        <p class="sub" style="margin:-4px 0 10px">Los trofeos de cada uno: los de cada quincena, los de cada mes y, al acabar la temporada, los de la temporada. Si empatan más de tres, ese premio queda desierto.</p>
         <div id="vitrinaJug"></div>
       </div>
       <div class="card">
@@ -212,7 +212,7 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
         <div class="pique"><div class="ico">💪</div><div class="tx"><b>Planta cara</b><span>Para quien rinde por encima de lo esperado cuando juega contra rivales de más nivel. Un 4-6 contra los de arriba cuenta como buen partido.</span></div></div>
         <div class="pique"><div class="ico">⚡</div><div class="tx"><b>Matagigantes</b><span>Para la pareja que gana a otra que partía como clara favorita (con un 40 % o menos de opciones).</span></div></div>
         <div class="pique"><div class="ico">📈</div><div class="tx"><b>El que más mejora</b><span>Para quien más puntos sube en el mes.</span></div></div>
-        <div class="pique"><div class="ico">🔁</div><div class="tx"><b>Constancia</b><span>Para quien más partidos juega en la semana (al menos 2).</span></div></div>
+        <div class="pique"><div class="ico">🔁</div><div class="tx"><b>Constancia</b><span>Para quien más partidos juega en la quincena (al menos 3).</span></div></div>
         <div class="pique"><div class="ico">🤝</div><div class="tx"><b>El más social</b><span>Para quien juega con más compañeros distintos en el mes (al menos 3).</span></div></div>
         <div class="pique"><div class="ico">👑</div><div class="tx"><b>Líder</b><span>Al primero de la clasificación cuando se cierra la temporada.</span></div></div>
       </div>
@@ -433,12 +433,16 @@ function calcular(hasta=Infinity){
    No solo el mejor: también el que planta cara a rivales de más nivel, el que da la sorpresa,
    el que más mejora, el que más juega y el que más se mezcla. */
 const DIA=864e5;
+const QUINCENA=14*864e5;
+const baseQuincenas = () => lunesDe(new Date(TEMPORADA.ini+'T00:00:00'));
+const inicioQuincena = ts => { const b=baseQuincenas(); return b+Math.floor((ts-b)/QUINCENA)*QUINCENA; };
+const fechaCorta = ts => new Date(ts).toLocaleDateString('es-ES',{day:'numeric',month:'short'});
 const lunesDe = d => { const x=new Date(d); x.setHours(0,0,0,0); x.setDate(x.getDate()-((x.getDay()+6)%7)); return x.getTime(); };
 function cuotaJuegos(m,enA){ const g=juegos(m), tot=g[0]+g[1]; return tot ? (enA?g[0]:g[1])/tot : .5; }
 function maximos(obj, min){ const v=Object.values(obj); if(!v.length) return []; const mx=Math.max(...v); const ks=mx>=min ? Object.keys(obj).filter(k=>obj[k]===mx) : []; return ks.length<=3 ? ks : []; } // empate entre más de 3: ese premio queda desierto
 const listaNombres = ids => { const n=ids.map(nom); return n.length<2 ? (n[0]||'') : n.slice(0,-1).join(', ')+' y '+n[n.length-1]; };
 /** Premios de los partidos confirmados entre desde y hasta (milisegundos). */
-function premiosDe(desde, hasta, tipos=['planta','mata','mejora','constancia']){
+function premiosDe(desde, hasta, tipos=['planta','mata','constancia']){ // por defecto, los de quincena
   const quiere=k=>tipos.includes(k);
   const todo=calcular(), antes=calcular(desde-1), despues=calcular(hasta-1);
   const ms=todo.ms.filter(m=>t(m.fecha)>=desde && t(m.fecha)<hasta);
@@ -459,16 +463,16 @@ function premiosDe(desde, hasta, tipos=['planta','mata','mejora','constancia']){
   const pc=quiere('planta')?maximos(pla,1):[]; if(pc.length) out.push({k:'planta', ico:'💪', tit:'Planta cara', quien:pc, det:'Rindió por encima de lo esperado contra rivales de más nivel'});
   if(mata && quiere('mata')) out.push({k:'mata', ico:'⚡', tit:'Matagigantes', quien:mata.eq, det:`Ganaron a ${listaNombres(mata.riv)}, que partían como favoritos (${Math.round(mata.e*100)}% de opciones) · ${marcador(mata.m)}`});
   if(quiere('mejora')){ const mj=maximos(sub,1); if(mj.length) out.push({k:'mejora', ico:'📈', tit:'El que más mejora', quien:mj, det:`+${sub[mj[0]]} puntos`}); }
-  const cs=quiere('constancia')?maximos(pj,2):[]; if(cs.length) out.push({k:'constancia', ico:'🔁', tit:'Constancia', quien:cs, det:`${pj[cs[0]]} partidos`});
+  const cs=quiere('constancia')?maximos(pj,3):[]; if(cs.length) out.push({k:'constancia', ico:'🔁', tit:'Constancia', quien:cs, det:`${pj[cs[0]]} partidos`});
   const so=quiere('social')?maximos(soc,3):[]; if(so.length) out.push({k:'social', ico:'🤝', tit:'El más social', quien:so, det:`Jugó con ${soc[so[0]]} compañeros distintos`});
   return {premios:out, partidos:ms.length};
 }
 /** Semanas (lunes a domingo) y meses ya terminados de la temporada, con sus premios. */
 function historialPremios(){
   const ini=new Date(TEMPORADA.ini+'T00:00:00').getTime(), finT=new Date(TEMPORADA.fin+'T23:59:59').getTime(), ahora=Date.now(), out=[];
-  for(let l=lunesDe(ini); l+7*DIA<=Math.min(ahora,finT+DIA); l+=7*DIA){
-    const r=premiosDe(Math.max(l,ini), l+7*DIA, ['planta','mata','constancia']);
-    if(r.premios.length) out.push({tipo:'semana', desde:l, nombre:`Semana del ${new Date(l).toLocaleDateString('es-ES',{day:'numeric',month:'short'})}`, ...r});
+  for(let l=baseQuincenas(); l+QUINCENA<=Math.min(ahora,finT+DIA); l+=QUINCENA){
+    const r=premiosDe(Math.max(l,ini), l+QUINCENA, ['planta','mata','constancia']);
+    if(r.premios.length) out.push({tipo:'quincena', desde:l, nombre:`Quincena del ${fechaCorta(l)} al ${fechaCorta(l+QUINCENA-DIA)}`, ...r});
   }
   const m0=new Date(ini); m0.setDate(1);
   for(let d=new Date(m0); ; d.setMonth(d.getMonth()+1)){
@@ -536,8 +540,11 @@ function pintarRanking(){
       <div class="elo">${R[p]}</div><div class="mov">${movTxt}</div></div>`;
   }).join('') || '<p class="sub">Todavía no hay jugadores.</p>';
 
-  const semana=premiosDe(lunesDe(Date.now()), Date.now()+1);
-  $('premios').innerHTML = htmlPremios(semana.premios) || '<p class="sub">Todavía no hay partidos esta semana. El primero que juegue empieza a sumar.</p>';
+  const q0=inicioQuincena(Date.now()), quincena=premiosDe(q0, Date.now()+1);
+  $('premiosCierre').textContent=`No solo gana el que más sabe. Van así hasta el domingo ${fechaCorta(q0+QUINCENA-DIA)} por la noche, cuando se cierran.`;
+  $('premios').innerHTML = htmlPremios(quincena.premios) || (quincena.partidos
+    ? `<p class="sub">Llevamos ${quincena.partidos} partido${quincena.partidos>1?'s':''} en esta quincena y de momento nadie se lleva premio. Queda partido.</p>`
+    : '<p class="sub">Todavía no hay partidos en esta quincena. El primero que juegue empieza a sumar.</p>');
 
   const pend=E.partidos.filter(m=>m.estado==='pend');
   $('pendientesCard').classList.toggle('oculto',!pend.length);
@@ -636,8 +643,8 @@ function datosCronica(){
   const desde=Date.now()-7*DIA;
   const {R,ms}=calcular();
   const ord=orden(R,ms).filter(p=>ms.some(m=>[...m.a,...m.b].includes(p)));
-  const pr=premiosDe(desde, Date.now()+1);
-  return {R, ord, partidos:pr.partidos, premios:pr.premios};
+  const q0=inicioQuincena(Date.now()), pr=premiosDe(q0, Date.now()+1);
+  return {R, ord, partidos:ms.filter(m=>t(m.fecha)>desde).length, premios:pr.premios, cierre:fechaCorta(q0+QUINCENA-DIA)};
 }
 function pintarCronica(){
   const c=$('lienzo'), x=c.getContext('2d'); const W=1080,H=1350; const D=datosCronica();
@@ -660,11 +667,11 @@ function pintarCronica(){
   if(!D.ord.length){ x.fillStyle='#fff'; x.font=`400 34px ${G}`; x.fillText('Aún no hay partidos esta temporada.',90,420); }
   const ps=D.premios.slice(0,6);
   if(ps.length){
-    caja(575, 70+ps.length*102); x.fillStyle='#d9f24a'; x.font=`800 32px ${F}`; x.fillText('LOS PREMIOS DE LA SEMANA',90,625);
+    caja(575, 70+ps.length*102); x.fillStyle='#d9f24a'; x.font=`800 32px ${F}`; x.fillText(`LOS PREMIOS DE LA QUINCENA (HASTA EL ${D.cierre.toUpperCase()})`,90,625,W-180);
     ps.forEach((pr,i)=>{ const y=690+i*102;
       x.fillStyle='rgba(255,255,255,.75)'; x.font=`600 26px ${G}`; x.fillText(`${pr.ico}  ${pr.tit.toUpperCase()}`,90,y);
       x.fillStyle='#fff'; x.font=`700 46px ${F}`; x.fillText(listaNombres(pr.quien),90,y+50,W-180); });
-  } else { caja(575,120); x.fillStyle='#fff'; x.font=`400 32px ${G}`; x.fillText('Esta semana no ha habido partidos.',90,645); }
+  } else { caja(575,120); x.fillStyle='#fff'; x.font=`400 32px ${G}`; x.fillText('Esta quincena todavía no hay premios.',90,645); }
   x.fillStyle='rgba(255,255,255,.6)'; x.font=`400 26px ${G}`; x.fillText(DEMO?'Modo demo · nombres de ejemplo':'Apunta tus partidos en la app',70,H-55);
   $('cronicaImg').src=c.toDataURL('image/png');
   pintarFoto();
@@ -684,7 +691,7 @@ function textoCronica(){
   const D=datosCronica(); const L=[];
   L.push(`📰 *La crónica de la ${LIGA}*`, `${D.partidos} partidos en los últimos 7 días`, '');
   L.push('🏆 *Arriba del todo*'); ['🥇','🥈','🥉'].forEach((m,i)=>{const p=D.ord[i]; if(p) L.push(`${m} ${nom(p)} · ${D.R[p]}`);});
-  if(D.premios.length){ L.push('', '🎖️ *Los premios de la semana*'); D.premios.forEach(pr=>L.push(`${pr.ico} ${pr.tit}: ${listaNombres(pr.quien)}${pr.k==='mata'?' ('+pr.det.split(' · ').pop()+')':''}`)); }
+  if(D.premios.length){ L.push('', `🎖️ *Los premios de la quincena* (se cierran el ${D.cierre})`); D.premios.forEach(pr=>L.push(`${pr.ico} ${pr.tit}: ${listaNombres(pr.quien)}${pr.k==='mata'?' ('+pr.det.split(' · ').pop()+')':''}`)); }
   L.push('', 'Apuntad los partidos en la app 🎾', location.href.split('#')[0]);
   return L.join('\n');
 }
@@ -1119,7 +1126,7 @@ function pintarVitrina(){
   hist.forEach(h=>h.premios.forEach(x=>x.quien.forEach(p=>{ (cuenta[p]=cuenta[p]||[]).push(x.ico); })));
   const filas=Object.entries(cuenta).sort((a,b)=>b[1].length-a[1].length);
   $('vitrinaJug').innerHTML = filas.length ? filas.map(([p,icos])=>`<div class="fila ${p===E.yo?'soy':''}"><div class="nom">${esc(nom(p))}<small>${icos.length} trofeo${icos.length>1?'s':''}</small></div><div style="font-size:20px;letter-spacing:2px;text-align:right">${icos.join('')}</div></div>`).join('')
-    : '<p class="sub">Aún no hay trofeos. Los de cada semana se reparten al cerrarse, el domingo por la noche.</p>';
+    : '<p class="sub">Aún no hay trofeos. Los de cada quincena se reparten al cerrarse, el domingo por la noche.</p>';
   $('vitrinaHist').innerHTML = hist.map(h=>`<div class="card"><h2>${esc(h.nombre)}</h2>${htmlPremios(h.premios)||'<p class="sub">Sin premios.</p>'}</div>`).join('');
 }
 document.addEventListener('click',ev=>{ const b=ev.target.closest('[data-ir]'); if(b) ver(b.dataset.ir); });
