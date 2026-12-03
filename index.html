@@ -449,10 +449,22 @@ function guardar(){ try{ localStorage.setItem(CLAVE, JSON.stringify(E)); }catch(
 ponerJugadores(E.jugadores||[]); ponerCfg(E.cfg);
 
 /* ============ CONEXIÓN CON LA HOJA ============ */
-async function api(cuerpo){
-  const r = await fetch(SCRIPT_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
-    body: JSON.stringify(Object.assign({codigo:E.codigo, pin:E.pin||undefined}, cuerpo))});
-  const j = await r.json();
+/* A veces Google no llega a arrancar una llamada y el móvil se queda esperando sin respuesta (03-12-2026).
+   A los 25 s se corta y, si es algo que se puede repetir sin que se duplique, se repite una vez. Apuntar un
+   partido, un americano o un torneo nunca se repite solo. */
+const REPETIBLES=['leer','portada','fotos','fotoPartido','apostar','apuntarseProximo','salirseProximo','parejasProximo'];
+async function api(cuerpo, intento=0){
+  const ctl = typeof AbortController!=='undefined' ? new AbortController() : null;
+  const reloj = ctl ? setTimeout(()=>ctl.abort(), 25000) : null;
+  let j;
+  try{
+    const r = await fetch(SCRIPT_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, signal:ctl?ctl.signal:undefined,
+      body: JSON.stringify(Object.assign({codigo:E.codigo, pin:E.pin||undefined}, cuerpo))});
+    j = await r.json();
+  }catch(e){
+    if(intento===0 && REPETIBLES.includes(cuerpo.accion)) return api(cuerpo, 1);
+    throw new Error('Failed to fetch');
+  }finally{ if(reloj) clearTimeout(reloj); }
   if(!j.ok) throw new Error(j.error||'error');
   return j;
 }
