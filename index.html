@@ -1155,8 +1155,24 @@ function entrada(){
   const rb=$('btnReinicio'); if(rb) rb.onclick=()=>{ try{localStorage.removeItem(CLAVE);}catch(e){} E=cargar(); ponerJugadores(E.jugadores); ponerCfg(E.cfg); amSel=[]; toast('Datos de ejemplo recargados'); entrada(); };
 }
 
-if(E.yo && (DEMO || E.codigo)){ $('app').classList.remove('oculto'); pintarCabecera(); ver('ranking'); sincronizar(); portadaAlEntrar(); }
-else entrada();
+function arrancar(){
+  if(E.yo && (DEMO || E.codigo)){ $('entrada').classList.add('oculto'); $('app').classList.remove('oculto'); pintarCabecera(); ver('ranking'); sincronizar(); portadaAlEntrar(); }
+  else entrada();
+}
+/* ---- enlace con el código dentro (…/liga-padel/#c8873): se entra sin teclearlo ---- */
+function codigoDelEnlace(){ const m=String(location.hash||'').match(/^#c(?:odigo)?=?([0-9]{3,8})$/i); return m?m[1]:null; }
+function limpiarEnlace(){ try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){} }
+const cEnlace = DEMO ? null : codigoDelEnlace();
+if(cEnlace){
+  limpiarEnlace(); // que el código no se quede a la vista en la barra
+  if(cEnlace===E.codigo) arrancar();
+  else {
+    E.codigo=cEnlace;
+    $('entrada').classList.remove('oculto'); $('entradaDentro').innerHTML='<div class="bola"></div><h1>Liga del Grupo</h1><p>Entrando…</p>';
+    api({accion:'leer'}).then(j=>{ aplicar(j); arrancar(); })
+      .catch(e=>{ if(e&&e.message==='codigo'){ E.codigo=null; guardar(); toast('El código del enlace no vale. Pídelo en el grupo.'); } entrada(); });
+  }
+} else arrancar();
 </script>
 </body>
 </html>
