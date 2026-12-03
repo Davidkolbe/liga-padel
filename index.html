@@ -116,6 +116,8 @@ nav button.apuntar .i{background:var(--verde);color:var(--bola);width:44px;heigh
 .amp .izq{text-align:right}
 .pareja-to{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:var(--verde-claro);margin-bottom:6px;font-size:14px;font-weight:600}
 .pareja-to small{color:var(--gris);font-weight:400}
+.nuevo{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.nuevo input{flex:1;min-width:150px;font:inherit;font-size:16px;padding:8px 10px;border:1.5px solid var(--linea);border-radius:10px;color:var(--tinta);background:#fff}
 .plan{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
 .plan label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--gris);min-width:0}
 .plan select,.plan input{font:inherit;font-size:16px;padding:8px;border:1.5px solid var(--linea);border-radius:10px;background:#fff;color:var(--tinta);width:100%}
@@ -229,7 +231,7 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
         </div>
         <div class="sets" id="sets"></div>
         <button class="btn full" id="btnGuardar" style="margin-top:14px">Guardar partido</button>
-        <p class="sub" style="margin:8px 0 0;text-align:center">No cuenta hasta que lo confirme alguien de la otra pareja.</p>
+        <p class="sub" style="margin:8px 0 0;text-align:center">Cuenta al momento. La otra pareja tiene 48 horas para decir «No fue así».</p>
       </div>
     </section>
 
@@ -266,6 +268,8 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
         <h2>🎾 Americano</h2>
         <p class="sub" style="margin:-4px 0 10px">Elige quién juega. La app monta las rondas cambiando de pareja y de rival todo lo posible. Lo lleva el móvil de quien organiza.</p>
         <div class="chips" id="amChips"></div>
+        <div class="nuevo"><input id="amNuevo" placeholder="Alguien más: nombre o apodo" maxlength="20" autocomplete="off" aria-label="Nombre o apodo de alguien nuevo"><button class="btn sec peq" data-nuevo="am" data-modo="inv">Invitado</button><button class="btn sec peq" data-nuevo="am" data-modo="liga">A la liga</button></div>
+        <p class="sub" style="margin:4px 0 0">Invitado: juega hoy y sus partidos no cuentan para el ranking. A la liga: se queda como uno más.</p>
         <div style="display:flex;gap:10px;margin-top:12px;align-items:center;flex-wrap:wrap">
           <label class="sub">Rondas <select id="amRondas"></select></label>
           <label class="sub">Puntos por partido <select id="amTotal"><option>16</option><option>21</option><option selected>24</option><option>32</option></select></label>
@@ -292,6 +296,8 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
         </div>
         <p class="sub" id="toAyuda" style="margin:0 0 8px"></p>
         <div class="chips" id="toChips"></div>
+        <div class="nuevo"><input id="toNuevo" placeholder="Alguien más: nombre o apodo" maxlength="20" autocomplete="off" aria-label="Nombre o apodo de alguien nuevo"><button class="btn sec peq" data-nuevo="to" data-modo="inv">Invitado</button><button class="btn sec peq" data-nuevo="to" data-modo="liga">A la liga</button></div>
+        <p class="sub" style="margin:4px 0 0">Invitado: juega hoy y sus partidos no cuentan para el ranking. A la liga: se queda como uno más.</p>
         <div id="toParejas" style="margin-top:10px"></div>
         <div id="toFormatos"></div>
         <button class="btn full" id="toMontar" style="margin-top:12px">Montar torneo y horario</button>
@@ -330,10 +336,12 @@ let JUGADORES = [], NOMBRE = {};
 let LIGA = 'Liga del Grupo';
 let TEMPORADA = {nombre:'Temporada', ini:'2000-01-01', fin:'2999-12-31'};
 const nom = p => NOMBRE[p] || '¿?';
-function ponerJugadores(l){ JUGADORES = l; NOMBRE = Object.fromEntries(l.map(j=>[j.id,j.n])); }
+function ponerJugadores(l){ JUGADORES = l; NOMBRE = Object.fromEntries(l.concat((typeof E!=='undefined'&&E&&E.invitados)||[]).map(j=>[j.id,j.n])); }
 function ponerCfg(c){ c=c||{}; LIGA = c.liga || 'Liga del Grupo';
   TEMPORADA = {nombre:c.temporada||'Temporada', ini:c.inicio||'2000-01-01', fin:c.fin||'2999-12-31'}; }
 const activos = () => JUGADORES.filter(j=>j.activo!==false);
+const esInvitado = id => String(id).startsWith('inv-');
+const conInvitados = () => activos().concat((E.invitados||[]).map(i=>({...i, inv:true})));
 
 function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);
   t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
@@ -499,6 +507,9 @@ function estadisticas(ms){
 }
 function cara(m,p){ const enA=m.a.includes(p), w=ganador(m); return {comp:(enA?m.a:m.b).find(x=>x!==p), riv:enA?m.b:m.a, gana:enA?w===0:w===1}; }
 /** Mismo criterio que la hoja: confirma alguien de la otra pareja de quien lo apuntó. */
+const PLAZO_RECLAMAR=48*3600*1000;
+/** Recién apuntado: ya cuenta, pero la otra pareja tiene 48 h para decir «No fue así». */
+const esProvisional = m => m.estado==='ok' && (m.origen||'partido')==='partido' && !m.confirmado_por && Date.now()-t(m.creado||m.fecha) < PLAZO_RECLAMAR;
 function puedeResolver(m,quien){
   const cuatro=[...m.a,...m.b];
   if(!quien || !cuatro.includes(quien) || quien===m.por) return false;
@@ -546,9 +557,9 @@ function pintarRanking(){
     ? `<p class="sub">Llevamos ${quincena.partidos} partido${quincena.partidos>1?'s':''} en esta quincena y de momento nadie se lleva premio. Queda partido.</p>`
     : '<p class="sub">Todavía no hay partidos en esta quincena. El primero que juegue empieza a sumar.</p>');
 
-  const pend=E.partidos.filter(m=>m.estado==='pend');
+  const pend=E.partidos.filter(m=>m.estado==='pend' || esProvisional(m)).sort((x,y)=>t(y.creado||y.fecha)-t(x.creado||x.fecha));
   $('pendientesCard').classList.toggle('oculto',!pend.length);
-  $('pendientesCard').innerHTML = pend.length? `<h2>⏳ Falta confirmar</h2>` + pend.map(m=>htmlPartido(m,null,true)).join('') : '';
+  $('pendientesCard').innerHTML = pend.length? `<h2>⏳ Recién apuntados</h2><p class="sub" style="margin:-4px 0 8px">Ya cuentan. Si alguno no fue así, la otra pareja tiene 48 horas para quitarlo.</p>` + pend.map(m=>htmlPartido(m,null,true)).join('') : '';
   $('ultimos').innerHTML = [...ms].reverse().slice(0,10).map(m=>htmlPartido(m,delta[m.id])).join('') || '<p class="sub">Todavía no hay partidos. Apunta el primero con el botón +.</p>';
 }
 
@@ -559,9 +570,11 @@ function htmlPartido(m,d,pend){
   let acc='';
   if(pend){
     const otros=[...m.a,...m.b].filter(p=>puedeResolver(m,p)).map(p=>esc(nom(p))).join(' o ');
-    if(puedeResolver(m,E.yo)) acc=`<div class="acciones"><button class="btn peq" data-confirmar="${esc(m.id)}">✔ Confirmar</button><button class="btn sec peq" data-rechazar="${esc(m.id)}">No fue así</button></div>`;
+    const prov=esProvisional(m), hasta=new Date(t(m.creado||m.fecha)+PLAZO_RECLAMAR).toLocaleString('es-ES',{weekday:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    if(puedeResolver(m,E.yo)) acc=`<div class="acciones"><button class="btn peq" data-confirmar="${esc(m.id)}">✔ ${prov?'Está bien':'Confirmar'}</button><button class="btn sec peq" data-rechazar="${esc(m.id)}">No fue así</button></div>`;
     else if(E.yo && E.yo===m.por) acc=`<div class="acciones"><button class="btn sec peq" data-rechazar="${esc(m.id)}">Retirar</button></div>`;
-    acc+=`<div class="sub" style="margin-top:6px;font-size:12px">Lo apuntó ${esc(nom(m.por))}. Lo confirma ${otros||'alguien de la otra pareja'}.</div>`;
+    acc+= prov ? `<div class="sub" style="margin-top:6px;font-size:12px">Lo apuntó ${esc(nom(m.por))}. Ya cuenta. ${otros||'La otra pareja'} puede${otros.includes(' o ')?'n':''} decir «No fue así» hasta el ${hasta}.</div>`
+               : `<div class="sub" style="margin-top:6px;font-size:12px">Lo apuntó ${esc(nom(m.por))}. Lo confirma ${otros||'alguien de la otra pareja'}.</div>`;
   }
   const dTxt = d!=null ? `<span>${d>=0?'+':'−'}${Math.abs(d)} pts${m.origen==='americano'?' · americano':m.origen==='torneo'?' · torneo':''}</span>` : '';
   return `<div class="partido ${pend?'pend':''}">${eq(m.a,0)}${eq(m.b,1)}<div class="meta"><span>${fecha}</span>${dTxt}</div>${acc}</div>`;
@@ -569,9 +582,9 @@ function htmlPartido(m,d,pend){
 document.addEventListener('click',ev=>{
   const c=ev.target.closest('[data-confirmar]'), r=ev.target.closest('[data-rechazar]');
   if(c){ const id=c.dataset.confirmar; c.disabled=true;
-    enviar({accion:'confirmar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='ok'; m.confirmado_por=E.yo;}, 'Confirmado. El ranking ya se ha movido.'); }
+    enviar({accion:'confirmar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='ok'; m.confirmado_por=E.yo;}, 'Hecho. Ese resultado ya es definitivo.'); }
   if(r){ const id=r.dataset.rechazar; r.disabled=true;
-    enviar({accion:'rechazar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='rechazado';}, 'Quitado. Que se vuelva a apuntar bien.'); }
+    enviar({accion:'rechazar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='rechazado';}, 'Quitado del ranking. Que se vuelva a apuntar bien.'); }
 });
 
 /* ---- apuntar ---- */
@@ -594,8 +607,8 @@ $('btnGuardar').onclick=async()=>{
   const s=sets.filter(x=>x[0]!==x[1]).map(x=>[...x]); const a=sel.slice(0,2), b=sel.slice(2,4);
   $('btnGuardar').disabled=true;
   const ok=await enviar({accion:'apuntar',a,b,sets:s,por:E.yo},
-    ()=>E.partidos.push({id:'m'+Date.now(),fecha:new Date().toISOString(),a,b,sets:s,estado:'pend',por:E.yo}),
-    'Guardado. Cuenta en cuanto lo confirme la otra pareja.');
+    ()=>{ const ahora=new Date().toISOString(); E.partidos.push({id:'m'+Date.now(),fecha:ahora,creado:ahora,a,b,sets:s,estado:'ok',por:E.yo,origen:'partido',confirmado_por:''}); },
+    'Guardado y ya cuenta. La otra pareja tiene 48 h para decir si no fue así.');
   if(ok){ sel=[]; sets=[[0,0],[0,0],[0,0]]; ver('ranking'); } else pintarApuntar();
 };
 
@@ -705,11 +718,37 @@ function mostrarTexto(txt){
   const t=$('txtCronica'); t.focus(); t.select();
 }
 
+/* ---- gente nueva en americano y torneo: invitado (solo ese día) o a la liga (se apunta en la hoja) ---- */
+async function anadirPersona(nombre, modo, alAnadir){
+  nombre=String(nombre||'').trim().replace(/\s+/g,' ');
+  if(nombre.length<2||nombre.length>20){ toast('Pon un nombre o apodo, de 2 a 20 letras'); return false; }
+  if(/[<>"&]/.test(nombre)){ toast('Ese nombre lleva caracteres raros'); return false; }
+  if(conInvitados().concat(JUGADORES).some(j=>j.n.toLowerCase()===nombre.toLowerCase())){ toast('Ya hay alguien con ese nombre'); return false; }
+  if(modo==='inv'){
+    const id='inv-'+Date.now(); (E.invitados=E.invitados||[]).push({id,n:nombre}); ponerJugadores(E.jugadores); guardar();
+    alAnadir(id); toast(nombre+' juega hoy como invitado'); return true;
+  }
+  const antes=new Set(JUGADORES.map(j=>j.id));
+  const ok=await enviar({accion:'nuevoJugador', nombre, por:E.yo},
+    ()=>{ const pre=(JUGADORES[0]?.id||'j').replace(/\d+/g,''), max=Math.max(0,...JUGADORES.map(j=>parseInt(String(j.id).replace(/\D/g,''),10)||0));
+          E.jugadores.push({id:pre+(max+1), n:nombre, activo:true}); ponerJugadores(E.jugadores); },
+    nombre+' ya está en la liga, con 1000 puntos');
+  if(ok){ const nuevo=JUGADORES.find(j=>!antes.has(j.id)); if(nuevo) alAnadir(nuevo.id); }
+  return ok;
+}
+document.addEventListener('click',async ev=>{
+  const b=ev.target.closest('[data-nuevo]'); if(!b) return;
+  const cual=b.dataset.nuevo, input=$(cual+'Nuevo');
+  b.disabled=true;
+  const ok=await anadirPersona(input.value, b.dataset.modo, id=>{ if(cual==='am'){ amSel.push(id); pintarAmericano(); } else { toSel.push(id); toSorteo=null; pintarTorneo(); } });
+  b.disabled=false; if(ok) input.value='';
+});
+
 /* ---- americano (lo lleva el móvil de quien organiza; al final se manda a la hoja) ---- */
 let amSel=[];
 function pintarAmericano(){
   if(!amSel.length && !E.americano) amSel=activos().slice(0,8).map(j=>j.id);
-  $('amChips').innerHTML=activos().map(j=>`<button class="chip ${amSel.includes(j.id)?'a':''}" data-am="${esc(j.id)}">${esc(j.n)}</button>`).join('');
+  $('amChips').innerHTML=conInvitados().map(j=>`<button class="chip ${amSel.includes(j.id)?'a':''}" data-am="${esc(j.id)}">${esc(j.n)}${j.inv?'<span class="tag">(invitado)</span>':''}</button>`).join('');
   const n=amSel.length; const opts=[]; for(let r=3;r<=Math.max(3,Math.min(9,n-1));r++) opts.push(r);
   const prev=$('amRondas').value; $('amRondas').innerHTML=opts.map(r=>`<option ${r==(prev||Math.min(7,n-1))?'selected':''}>${r}</option>`).join('');
   const pistas=Math.floor(n/4), descansan=n-pistas*4;
@@ -750,7 +789,7 @@ function pintarJuego(){
   const pts={}, pj={}; A.jug.forEach(p=>{pts[p]=0;pj[p]=0});
   const todos=A.rondas.flatMap(r=>r.partidos);
   todos.forEach(m=>{ if(m.pa==null) return; const pb=A.total-m.pa; m.a.forEach(p=>{pts[p]+=m.pa;pj[p]++}); m.b.forEach(p=>{pts[p]+=pb;pj[p]++}); });
-  const clas=[...A.jug].sort((x,y)=>pts[y]-pts[x]); const jugados=todos.filter(m=>m.pa!=null).length;
+  const clas=[...A.jug].sort((x,y)=>pts[y]-pts[x]); const conRes=todos.filter(m=>m.pa!=null).length, jugados=todos.filter(m=>m.pa!=null && ![...m.a,...m.b].some(esInvitado)).length, conInv=conRes-jugados;
   $('amJuego').innerHTML = `<div class="card"><h2>🎾 Americano en marcha · a ${A.total} puntos</h2>
     <p class="sub" style="margin:-4px 0 12px">Mete los puntos de la pareja de la izquierda; los de la otra salen solos.</p>
     ${A.rondas.map((r,ri)=>`<div class="ronda"><h3>Ronda ${ri+1}${r.descansan.length?` · descansa ${r.descansan.map(p=>esc(nom(p))).join(', ')}`:''}</h3>
@@ -765,7 +804,7 @@ function pintarJuego(){
       <button class="btn" id="amEnviar" ${A.enviado||!jugados?'disabled':''}>${A.enviado?'✔ Ya está en el ranking':`Pasar ${jugados} partidos al ranking`}</button>
       <button class="btn sec" id="amBorrar">${A.enviado?'Nuevo americano':'Descartar'}</button>
     </div>
-    <p class="sub" style="margin:8px 0 0">${jugados}/${todos.length} partidos con resultado. Cuentan sin confirmar porque estabais todos delante.</p>
+    <p class="sub" style="margin:8px 0 0">${conRes}/${todos.length} partidos con resultado. Cuentan sin confirmar porque estabais todos delante.${conInv?` Los ${conInv} con invitados no pasan al ranking.`:''}</p>
     <p class="sub oculto" id="amSeguro" style="margin:8px 0 0"></p>
   </div>`;
 }
@@ -774,7 +813,8 @@ $('amJuego').addEventListener('change',ev=>{const i=ev.target.closest('input[dat
 let amPideBorrar=false;
 $('amJuego').addEventListener('click',async ev=>{
   if(ev.target.id==='amEnviar'){ const A=E.americano; ev.target.disabled=true;
-    const ps=A.rondas.flatMap(r=>r.partidos).filter(m=>m.pa!=null);
+    const todosPs=A.rondas.flatMap(r=>r.partidos).filter(m=>m.pa!=null), ps=todosPs.filter(m=>![...m.a,...m.b].some(esInvitado));
+    if(!ps.length){ A.enviado=true; guardar(); pintarAmericano(); toast('Todos los partidos tenían invitados: no hay nada que pasar al ranking.'); return; }
     const ok=await enviar({accion:'americano',idAmericano:A.id,total:A.total,partidos:ps.map(m=>({a:m.a,b:m.b,pa:m.pa})),por:E.yo},
       ()=>{ const base=Date.now(); ps.forEach((m,i)=>E.partidos.push({id:A.id+'_'+i,fecha:new Date(base-3600000+i*60000).toISOString(),a:m.a,b:m.b,pts:[m.pa,A.total-m.pa],estado:'ok',por:E.yo,origen:'americano'})); },
       'Hecho. Mira cómo se ha movido el ranking.');
@@ -953,9 +993,9 @@ function pintarConfigTorneo(){
   $('toModoSorteo').className='btn peq'+(toModo==='sorteo'?'':' sec');
   $('toModoManual').className='btn peq'+(toModo==='manual'?'':' sec');
   $('toAyuda').textContent = toModo==='sorteo' ? 'Toca quién juega y pulsa «Sortear»: la app forma parejas igualadas según el ranking.' : 'Toca a los jugadores de dos en dos: cada dos seguidos forman pareja.';
-  $('toChips').innerHTML = activos().map(j=>{ const i=toSel.indexOf(j.id);
+  $('toChips').innerHTML = conInvitados().map(j=>{ const i=toSel.indexOf(j.id);
     const tag = i<0 ? '' : (toModo==='manual' ? `<span class="tag">P${Math.floor(i/2)+1}</span>` : '');
-    return `<button class="chip ${i<0?'':'a'}" data-to="${esc(j.id)}">${esc(j.n)}${tag}</button>`; }).join('');
+    return `<button class="chip ${i<0?'':'a'}" data-to="${esc(j.id)}">${esc(j.n)}${j.inv?'<span class="tag">(invitado)</span>':''}${tag}</button>`; }).join('');
   const ps=parejasConfig(), P=ps.length;
   $('toParejas').innerHTML = (toModo==='sorteo' ? `<div class="acciones" style="margin:0 0 8px"><button class="btn sec peq" id="toSortear" ${toSel.length<6||toSel.length%2?'disabled':''}>${toSorteo?'🔀 Otro sorteo':'🔀 Sortear'}</button></div>` : '') +
     ps.map((p,i)=>`<div class="pareja-to"><span>P${i+1} · ${p.map(x=>esc(nom(x))).join(' / ')}</span><small>${Math.round(fuerzaPareja(p))}</small></div>`).join('');
@@ -1012,11 +1052,12 @@ function pintarTorneo(){
     const cf=T.conso&&T.conso.length ? T.conso[T.conso.length-1] : null;
     const plata = cf && cf.length===1 && hecho(cf[0]) ? `<div style="margin-top:10px;font-size:14px">🥈 Consolación: ${nomPareja(T,ganaM(cf[0]))}</div>` : '';
     h+=`<div class="card campeon"><div class="copa">🏆</div><b>${nomPareja(T,ganaM(f))}</b><div>Campeones del torneo</div>${plata}</div>`; }
-  const jugados=todosPartidos(T).filter(hecho).length;
+  const conInvT=m=>[...T.parejas[m.a],...T.parejas[m.b]].some(esInvitado);
+  const jugados=todosPartidos(T).filter(m=>hecho(m)&&!conInvT(m)).length, conInv=todosPartidos(T).filter(m=>hecho(m)&&conInvT(m)).length;
   h+=`<div class="card"><div class="acciones" style="margin-top:0">
       <button class="btn" id="toEnviar" ${T.enviado||T.fase!=='fin'?'disabled':''}>${T.enviado?'✔ Ya está en el ranking':`Pasar ${jugados} partidos al ranking`}</button>
       <button class="btn sec" id="toBorrar">${T.enviado?'Nuevo torneo':'Descartar'}</button></div>
-    <p class="sub" style="margin:8px 0 0">${T.fase==='fin'?'Cuentan sin confirmar porque estabais todos delante.':'Se pasa al ranking cuando se juegue la final.'}</p></div>`;
+    <p class="sub" style="margin:8px 0 0">${T.fase==='fin'?'Cuentan sin confirmar porque estabais todos delante.':'Se pasa al ranking cuando se juegue la final.'}${conInv?` Los ${conInv} partidos con invitados no pasan al ranking.`:''}</p></div>`;
   $('toJuego').innerHTML=h;
 }
 const cambiaPlan=()=>{ const pl=E.toPlan;
@@ -1045,7 +1086,8 @@ $('toJuego').addEventListener('click',async ev=>{
     if(T.plan.conso){ const c0=primeraConso(T,r0); if(c0){ programar(T,c0,desde); T.conso=[c0]; } }
     T.fase='cuadro'; guardar(); pintarTorneo(); }
   if(ev.target.id==='toEnviar'){ ev.target.disabled=true;
-    const ms=todosPartidos(T).filter(hecho).map(m=>({a:T.parejas[m.a],b:T.parejas[m.b],ga:m.ga,gb:m.gb}));
+    const ms=todosPartidos(T).filter(hecho).map(m=>({a:T.parejas[m.a],b:T.parejas[m.b],ga:m.ga,gb:m.gb})).filter(m=>![...m.a,...m.b].some(esInvitado));
+    if(!ms.length){ T.enviado=true; guardar(); pintarTorneo(); toast('Todos los partidos tenían invitados: no hay nada que pasar al ranking.'); return; }
     const ok=await enviar({accion:'torneo',idTorneo:T.id,partidos:ms,por:E.yo},
       ()=>{ const base=Date.now(); ms.forEach((m,i)=>E.partidos.push({id:T.id+'_'+i,fecha:new Date(base-3600000+i*60000).toISOString(),a:m.a,b:m.b,sets:[[m.ga,m.gb]],estado:'ok',por:E.yo,origen:'torneo'})); },
       '¡Torneo al ranking! Mira cómo se ha movido.');
