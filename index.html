@@ -98,6 +98,14 @@ nav button.apuntar .i{background:var(--verde);color:var(--bola);width:44px;heigh
 .hojaP textarea{width:100%;min-height:96px;font:15px/1.4 inherit;border:1px solid var(--linea);border-radius:10px;padding:9px;box-sizing:border-box;resize:vertical}
 .hojaP .fila2{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
 #apTxt{width:100%;min-height:74px;font:15px/1.4 inherit;border:1px solid var(--linea);border-radius:10px;padding:9px;box-sizing:border-box;resize:vertical}
+
+.prox{border:1px solid var(--linea);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:#fff}
+.prox.lleno{border-color:#cfe6dc;background:var(--verde-claro)}
+.prox .cuando{font-weight:700;font-size:15px}
+.prox .quien{font-size:14px;margin-top:3px}
+.prox .falta{color:var(--naranja);font-weight:700}
+.prox .acciones{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.hojaP input[type=date],.hojaP input[type=time],.hojaP input[type=text]{font:16px inherit;border:1px solid var(--linea);border-radius:10px;padding:9px;box-sizing:border-box}
 #apFotoNota img{width:100%;border-radius:12px;margin-top:6px;display:block}
 .acciones{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .btn{border:0;border-radius:10px;padding:11px 14px;font-weight:700;background:var(--verde);color:#fff}
@@ -204,6 +212,7 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
 
   <main>
     <section id="v-ranking">
+      <div class="card" id="proxCard"></div>
       <div class="card oculto" id="pendientesCard"></div>
       <div class="card">
         <h2>🏆 Clasificación</h2>
@@ -421,7 +430,7 @@ async function api(cuerpo){
   return j;
 }
 function aplicar(j){
-  E.partidos=j.partidos||[]; E.jugadores=j.jugadores||[]; E.cfg=j.cfg||{}; E.actualizado=Date.now();
+  E.partidos=j.partidos||[]; E.jugadores=j.jugadores||[]; E.cfg=j.cfg||{}; E.proximos=j.proximos||[]; E.actualizado=Date.now();
   ponerJugadores(E.jugadores); ponerCfg(E.cfg); guardar();
 }
 let cargando=false;
@@ -570,6 +579,7 @@ function pintarCabecera(){
 }
 
 function pintarRanking(){
+  pintarProximos();
   pintarInstalar();
   const hace7=Date.now()-7*864e5;
   const {R,ms,delta}=calcular(); const ord=orden(R,ms);
@@ -730,7 +740,8 @@ $('btnInacabado').onclick=()=>{ inac=!inac; pintarApuntar(); };
 $('btnGuardar').onclick=async()=>{
   const s=(inac ? sets.filter(x=>x[0]+x[1]>0) : sets.filter(x=>x[0]!==x[1])).map(x=>[...x]); const a=sel.slice(0,2), b=sel.slice(2,4), sinTerminar=inac;
   $('btnGuardar').disabled=true;
-  const ok=await enviar({accion:'apuntar',a,b,sets:s,inacabado:sinTerminar,por:E.yo},
+  const prox=apProximo;
+  const ok=await enviar({accion:'apuntar',a,b,sets:s,inacabado:sinTerminar,por:E.yo,proximo:prox||undefined},
     ()=>{ const ahora=new Date().toISOString(); E.partidos.push({id:'m'+Date.now(),fecha:ahora,creado:ahora,a,b,sets:s,estado:'ok',por:E.yo,origen:'partido',confirmado_por:'',inacabado:sinTerminar||undefined}); },
     sinTerminar ? 'Guardado como sin terminar: queda el marcador, pero nadie sube ni baja.' : 'Guardado y ya cuenta. Avisa a la otra pareja con el botón de WhatsApp: tienen 24 h para decir si no fue así.');
   if(ok){
@@ -747,10 +758,82 @@ $('btnGuardar').onclick=async()=>{
         if(!ok2) toast('El partido está guardado, pero la crónica no. Ábrelo y vuelve a intentarlo.');
       }
     }
-    sel=[]; sets=[[0,0],[0,0],[0,0]]; inac=false; limpiarCronAp(); ver('ranking');
+    if(prox) E.proximos=(E.proximos||[]).filter(x=>x.id!==prox);
+    apProximo=null; sel=[]; sets=[[0,0],[0,0],[0,0]]; inac=false; limpiarCronAp(); ver('ranking');
   } else pintarApuntar();
 };
 let apImagen=null;
+
+/* ---- próximos partidos (03-12-2026): «el sábado jugamos tal y tal» ---- */
+let apProximo=null;
+const fechaProx = c => { const d=new Date(c); return d.toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'short'})+' · '+d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}); };
+const urlApp = () => location.href.split('#')[0].split('?')[0];
+function textoAvisoProx(p){
+  const d=new Date(p.cuando), dia=d.toLocaleDateString('es-ES',{weekday:'long',day:'numeric'}), hora=d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
+  const f=4-p.jugadores.length;
+  return `🎾 ${dia.charAt(0).toUpperCase()+dia.slice(1)} a las ${hora}${p.sitio?' en '+p.sitio:''}: ${listaNombres(p.jugadores)}. `
+    + (f ? (f===1?'Falta uno':`Faltan ${f}`)+', ¿quién se apunta? Se apunta en la app 👉 ' : 'Ya estamos los cuatro 💪 ') + urlApp();
+}
+function pintarProximos(){
+  const lista=(E.proximos||[]).slice().sort((x,y)=>x.cuando<y.cuando?-1:1), ahora=Date.now();
+  let h=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">📅 Próximos partidos</h2>${E.yo?'<button class="btn peq" id="btnOrganizar">＋ Organizar</button>':''}</div>`;
+  if(!lista.length) h+=`<p class="sub" style="margin:8px 0 0">Nada a la vista. ¿Quién organiza el próximo?</p>`;
+  else h+='<div style="margin-top:10px">'+lista.map(p=>{
+    const f=4-p.jugadores.length, estoy=p.jugadores.includes(E.yo), pasado=new Date(p.cuando).getTime()<ahora;
+    let acc='';
+    if(pasado && f===0) acc+=`<button class="btn peq" data-prox-res="${esc(p.id)}">✍️ Apuntar resultado</button>`;
+    if(!pasado && E.yo && !estoy && f>0) acc+=`<button class="btn peq" data-prox-entra="${esc(p.id)}">🙋 Me apunto</button>`;
+    if(!pasado && estoy) acc+=`<button class="btn sec peq" data-prox-sale="${esc(p.id)}">Me salgo</button>`;
+    if(!pasado) acc+=`<a class="btn sec peq" href="https://wa.me/?text=${encodeURIComponent(textoAvisoProx(p))}" target="_blank" rel="noopener">📲 Avisar</a>`;
+    if(E.yo && E.yo===p.por) acc+=`<button class="btn sec peq" data-prox-borra="${esc(p.id)}">Borrar</button>`;
+    return `<div class="prox ${f===0?'lleno':''}"><div class="cuando">${esc(fechaProx(p.cuando))}${p.sitio?' · '+esc(p.sitio):''}</div>
+      <div class="quien">${p.jugadores.map(x=>esc(nom(x))).join(', ')||'—'} ${f? `<span class="falta">· ${f===1?'falta uno':'faltan '+f}</span>` : '<span class="sub">· completo ✅</span>'}</div>
+      ${pasado && f===0 ? '<div class="sub" style="margin-top:3px">¿Cómo quedó?</div>':''}
+      ${acc?`<div class="acciones">${acc}</div>`:''}</div>`; }).join('')+'</div>';
+  $('proxCard').innerHTML=h;
+  if($('btnOrganizar')) $('btnOrganizar').onclick=abrirOrganizar;
+}
+document.addEventListener('click',ev=>{
+  const b=ev.target.closest('[data-prox-entra],[data-prox-sale],[data-prox-borra],[data-prox-res]'); if(!b) return;
+  const id=b.dataset.proxEntra||b.dataset.proxSale||b.dataset.proxBorra||b.dataset.proxRes, p=(E.proximos||[]).find(x=>x.id===id); if(!p) return;
+  if(b.dataset.proxRes){ apProximo=id; sel=p.jugadores.slice(0,4); sets=[[0,0],[0,0],[0,0]]; inac=false; ver('apuntar'); apProximo=id;
+    toast('Los dos primeros son una pareja. Si no es así, toca para cambiarlos.'); return; }
+  b.disabled=true;
+  if(b.dataset.proxEntra) enviar({accion:'apuntarseProximo',id,por:E.yo}, ()=>{ p.jugadores.push(E.yo); }, '¡Apuntado!');
+  else if(b.dataset.proxSale) enviar({accion:'salirseProximo',id,por:E.yo}, ()=>{ p.jugadores=p.jugadores.filter(x=>x!==E.yo); }, 'Te has salido. Avisa en el grupo para que alguien coja tu sitio.');
+  else if(b.dataset.proxBorra) enviar({accion:'borrarProximo',id,por:E.yo}, ()=>{ E.proximos=E.proximos.filter(x=>x.id!==id); }, 'Partido borrado.');
+});
+function abrirOrganizar(){
+  if(!E.yo){ toast('Primero elige quién eres'); return; }
+  abiertoP='organizar'; let jug=[E.yo];
+  const hoy=new Date(), sab=new Date(hoy); sab.setDate(hoy.getDate()+((6-hoy.getDay()+7)%7||7));
+  const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  $('hojaPCaja').innerHTML=`<div class="tit"><h2>📅 Organizar partido</h2><button class="cerrar" data-cerrarP aria-label="Cerrar">✕</button></div>
+    <div class="fila2" style="margin-top:0"><label class="sub">Día<br><input type="date" id="proxDia" value="${iso(sab)}" min="${iso(hoy)}"></label>
+    <label class="sub">Hora<br><input type="time" id="proxHora" value="" step="900"></label></div>
+    <label class="sub" style="display:block;margin-top:8px">Dónde (si quieres)<br><input type="text" id="proxSitio" maxlength="40" placeholder="Por ejemplo: el club, pista 3" style="width:100%"></label>
+    <p class="sub" style="margin:12px 0 6px">Quién juega (hasta 4; los huecos los cubre quien se apunte):</p>
+    <div class="chips" id="proxChips"></div>
+    <p class="sub" id="proxNota" style="margin:8px 0 0"></p>
+    <button class="btn" id="btnCrearProx" style="width:100%;margin-top:12px">Guardar</button>`;
+  $('hojaP').classList.remove('oculto');
+  const chips=()=>{ $('proxChips').innerHTML=activos().map(j=>`<button class="chip ${jug.includes(j.id)?'a':''}" data-pj="${esc(j.id)}">${esc(j.n)}</button>`).join('');
+    const f=4-jug.length; $('proxNota').textContent = f ? (f===1?'Falta uno.':`Faltan ${f}.`)+' Los demás podrán apuntarse desde la app.' : 'Completo: estáis los cuatro.'; };
+  chips();
+  $('proxChips').onclick=ev=>{ const c=ev.target.closest('[data-pj]'); if(!c) return; const id=c.dataset.pj;
+    if(jug.includes(id)) jug=jug.filter(x=>x!==id); else if(jug.length<4) jug.push(id); else { toast('Ya hay cuatro'); return; } chips(); };
+  $('btnCrearProx').onclick=async()=>{
+    const dia=$('proxDia').value, hora=$('proxHora').value, sitio=$('proxSitio').value.trim();
+    if(!dia||!hora){ $('proxNota').textContent='Pon el día y la hora.'; return; }
+    if(!jug.length){ $('proxNota').textContent='Elige al menos a uno.'; return; }
+    $('btnCrearProx').disabled=true; $('btnCrearProx').textContent='Guardando…';
+    const cuando=dia+'T'+hora;
+    const ok=await enviar({accion:'crearProximo',cuando,sitio,jugadores:jug,por:E.yo},
+      ()=>{ (E.proximos=E.proximos||[]).push({id:'x'+Date.now(),cuando,sitio,jugadores:jug.slice(),por:E.yo,estado:'abierto'}); },
+      jug.length<4 ? 'Guardado. Dale a «📲 Avisar» para que se apunte quien falte.' : 'Guardado. ¡A jugar!');
+    if(ok) cerrarPartido(); else if($('btnCrearProx')){ $('btnCrearProx').disabled=false; $('btnCrearProx').textContent='Guardar'; }
+  };
+}
 function limpiarCronAp(){ apImagen=null; $('apTxt').value=''; $('apCuenta').textContent='0 / 280'; $('apFotoNota').innerHTML=''; $('apFotoTxt').textContent='Poner una foto'; }
 $('apTxt').addEventListener('input',()=>{ $('apCuenta').textContent=$('apTxt').value.length+' / 280'; });
 $('apFoto').addEventListener('change',async ev=>{
@@ -1421,7 +1504,7 @@ function pintarVitrina(){
 }
 document.addEventListener('click',ev=>{ const b=ev.target.closest('[data-ir]'); if(b) ver(b.dataset.ir); });
 
-function ver(v){ vista=v; document.querySelectorAll('main>section').forEach(s=>s.classList.toggle('oculto',s.id!=='v-'+v));
+function ver(v){ if(v!=='apuntar') apProximo=null; vista=v; document.querySelectorAll('main>section').forEach(s=>s.classList.toggle('oculto',s.id!=='v-'+v));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v)); pintarVista(); window.scrollTo(0,0); }
 function pintarVista(){ ({ranking:pintarRanking,apuntar:pintarApuntar,piques:pintarPiques,cronica:pintarCronica,americano:pintarAmericano,torneo:pintarTorneo,vitrina:pintarVitrina,ficha:pintarFicha})[vista](); }
 function pintarTodo(){ pintarCabecera(); pintarVista(); }
