@@ -1414,6 +1414,7 @@ $('amJuego').addEventListener('click',async ev=>{
 /* ---- torneo: pistas y horario → formato; grupos + cuadro (+ consolación), en un día.
         Lo lleva el móvil de quien organiza; al acabar la final se manda a la hoja. ---- */
 let toModo='sorteo', toSel=[], toSorteo=null, toPideBorrar=false, toFormato=null;
+let toTipo='grupos'; // 03-12-2026 (David): elegir entre «grupos y eliminatoria» y «todos contra todos» (con o sin eliminatoria)
 if(!E.toPlan) E.toPlan={pistas:2, inicio:'10:00', fin:'13:00', min:25};
 const hecho = m => m.ga!=null && m.gb!=null && m.ga!==m.gb;
 const ganaM = m => m.ga>m.gb ? m.a : m.b;
@@ -1469,7 +1470,10 @@ function programarGrupos(listas, pistas){
   }
   return t;
 }
-function formatoCuadro(P,G){
+function formatoCuadro(P,G,elim){
+  if(G===1 && elim==='no') return {main:[], q:0, nc:0};
+  if(G===1 && elim==='final') return {main:[1], q:2, nc:P-2};
+  if(G===1 && elim==='semis') return {main:[2,1], q:4, nc:P-4};
   const main = G===1 ? (P<4?[1]:[2,1]) : G===4 ? [4,2,1] : [2,1];
   const q = G===1 ? (P<4?2:4) : G===4 ? 8 : 4;
   return {main, q, nc:P-q};
@@ -1485,18 +1489,22 @@ function opcionesTorneo(P, plan){
     const listas=rep.map(g=>crucesGrupo(g).map(([a,b])=>({a,b})));
     const tg=programarGrupos(listas, plan.pistas);
     const nGr=listas.reduce((s,l)=>s+l.length,0);
-    const {main,nc}=formatoCuadro(P,G);
-    for(const conso of [false,true]){
+    const variantes = G===1 ? ['no','final',...(P>=4?['semis']:[])].map(elim=>({elim, conso:false}))
+                            : [false,true].map(conso=>({elim:null, conso}));
+    for(const {elim, conso} of variantes){
+      const {main,nc}=formatoCuadro(P,G,elim);
       const cs = conso ? consoRondas(nc) : [];
       if(conso && !cs.length) continue;
       let turnos=tg;
       for(let i=0;i<Math.max(main.length,cs.length);i++) turnos+=Math.ceil(((main[i]||0)+(cs[i]||0))/plan.pistas);
       const partidos=nGr+main.reduce((a,b)=>a+b,0)+cs.reduce((a,b)=>a+b,0);
       const minS=Math.min(...sizes), maxS=Math.max(...sizes), dur=turnos*plan.min;
-      out.push({clave:G+(conso?'c':''), G, conso, sizes, partidos, turnos,
+      const fin = G===1 ? ({no:'sin eliminatoria: gana el 1.º', final:'final entre el 1.º y el 2.º', semis:'semis (1.º-4.º y 2.º-3.º) y final'})[elim]
+                        : (main.length===1?'final':main.length===2?'semis y final':'cuartos, semis y final')+(conso?' · consolación':'');
+      out.push({clave:G===1 ? '1'+elim : G+(conso?'c':''), G, elim, tipo:G===1?'liga':'grupos', conso, sizes, partidos, turnos,
         min: minS-1 + (conso && nc<=4 ? 1 : 0), max: maxS-1 + main.length, media: partidos*2/P,
         acaba: deMin(aMin(plan.inicio)+dur), cabe: disp>0 && dur<=disp,
-        desc: `${G===1?'1 grupo':G+' grupos'} de ${[...new Set(sizes)].sort((a,b)=>b-a).join(' y ')} · ${main.length===1?'final':main.length===2?'semis y final':'cuartos, semis y final'}${conso?' · consolación':''}`});
+        desc: G===1 ? `Todos contra todos · ${fin}` : `${G} grupos de ${[...new Set(sizes)].sort((a,b)=>b-a).join(' y ')} · ${fin}`});
     }
   }
   return out;
@@ -1514,7 +1522,7 @@ function montarTorneo(parejas, op, plan){
   programarGrupos(grupos.map(g=>g.partidos), plan.pistas);
   grupos.forEach(g=>g.partidos.sort((x,y)=>x.turno-y.turno||x.pista-y.pista));
   return {id:'to'+Date.now(), parejas, grupos, cuadro:[], conso:null, fase:'grupos', enviado:false,
-    plan:{pistas:plan.pistas, inicio:plan.inicio, fin:plan.fin, min:plan.min, conso:op.conso, acaba:op.acaba, desc:op.desc}};
+    plan:{pistas:plan.pistas, inicio:plan.inicio, fin:plan.fin, min:plan.min, conso:op.conso, elim:op.elim||null, acaba:op.acaba, desc:op.desc}};
 }
 const ordenClas = (x,y) => y.pg-x.pg || (y.jf-y.jc)-(x.jf-x.jc) || y.jf-x.jf;
 function clasifGrupo(g){
@@ -1526,7 +1534,7 @@ function clasifGrupo(g){
 const nuevoCruce = (a,b,et) => ({a,b,ga:null,gb:null,et});
 function primeraRonda(T){
   const C=T.grupos.map(clasifGrupo), G=C.length; let c;
-  if(G===1){ const q=C[0].map(x=>x.p); c = q.length<4 ? [[q[0],q[1]]] : [[q[0],q[3]],[q[1],q[2]]]; }
+  if(G===1){ const q=C[0].map(x=>x.p), el=T.plan.elim; c = el==='final' || (!el && q.length<4) ? [[q[0],q[1]]] : [[q[0],q[3]],[q[1],q[2]]]; }
   else if(G===2) c=[[C[0][0].p,C[1][1].p],[C[1][0].p,C[0][1].p]];
   else if(G===3){ const prim=C.map(x=>x[0]).sort(ordenClas), seg=C.map(x=>x[1]).sort(ordenClas); const q=[...prim,seg[0]].map(x=>x.p); c=[[q[0],q[3]],[q[1],q[2]]]; }
   else c=[[C[0][0].p,C[1][1].p],[C[2][0].p,C[3][1].p],[C[1][0].p,C[0][1].p],[C[3][0].p,C[2][1].p]];
@@ -1586,13 +1594,20 @@ function pintarConfigTorneo(){
   $('toParejas').innerHTML = (toModo==='sorteo' ? `<div class="acciones" style="margin:0 0 8px"><button class="btn sec peq" id="toSortear" ${toSel.length<6||toSel.length%2?'disabled':''}>${toSorteo?'🔀 Otro sorteo':'🔀 Sortear'}</button></div>` : '') +
     ps.map((p,i)=>`<div class="pareja-to"><span>P${i+1} · ${p.map(x=>esc(nom(x))).join(' / ')}</span><small>${Math.round(fuerzaPareja(p))}</small></div>`).join('');
   const disp=aMin(pl.fin)-aMin(pl.inicio), turnosDisp=Math.max(0,Math.floor(disp/pl.min));
-  const ops = P>=3 && !(toModo==='manual' && toSel.length%2) ? opcionesTorneo(P, pl) : [];
+  const todas = P>=3 && !(toModo==='manual' && toSel.length%2) ? opcionesTorneo(P, pl) : [];
+  const hayGrupos = todas.some(o=>o.tipo==='grupos');
+  if(!hayGrupos) toTipo='liga'; // con menos de 6 parejas no da para grupos
+  const ops = todas.filter(o=>o.tipo===toTipo);
   const rec = ops.length ? recomendada(ops) : null;
   if(!ops.some(o=>o.clave===toFormato)) toFormato = rec ? rec.clave : null;
   let h='';
   if(disp<=0) h='<p class="sub aviso-no">La hora de acabar tiene que ser después de la de empezar.</p>';
   else if(ops.length){
-    h=`<p class="sub" style="margin:12px 0 6px">De ${esc(pl.inicio)} a ${esc(pl.fin)} con ${pl.pistas} pista${pl.pistas>1?'s':''} y partidos de ${pl.min} min caben <b>${turnosDisp} turnos</b>, como mucho ${turnosDisp*pl.pistas} partidos. Elige formato:</p>`;
+    h=`<p class="sub" style="margin:12px 0 6px">¿Cómo queréis jugarlo?</p>
+      <div class="chips" style="margin-bottom:6px"><button class="chip ${toTipo==='grupos'?'a':''}" data-tipo-to="grupos" ${hayGrupos?'':'disabled'}>🏟️ Grupos y eliminatoria</button><button class="chip ${toTipo==='liga'?'a':''}" data-tipo-to="liga">🔁 Todos contra todos</button></div>
+      ${hayGrupos?'':'<p class="sub" style="margin:0 0 6px">Con menos de 6 parejas no da para grupos: todos contra todos.</p>'}
+      ${toTipo==='liga'?'<p class="sub" style="margin:0 0 6px">Todas las parejas juegan contra todas. Después, eliminatoria o no: elige abajo.</p>':''}
+      <p class="sub" style="margin:8px 0 6px">De ${esc(pl.inicio)} a ${esc(pl.fin)} con ${pl.pistas} pista${pl.pistas>1?'s':''} y partidos de ${pl.min} min caben <b>${turnosDisp} turnos</b>, como mucho ${turnosDisp*pl.pistas} partidos. Elige formato:</p>`;
     const vistas=[...ops].sort((a,b)=>(b===rec)-(a===rec) || b.cabe-a.cabe || a.turnos-b.turnos); // primero la recomendada y las que caben
     h+=vistas.map(o=>`<button class="opcion ${o.clave===toFormato?'on':''}" data-op="${o.clave}">
         <b>${o.desc}${o===rec&&o.cabe?' · recomendado':''}</b>
@@ -1623,27 +1638,29 @@ function pintarTorneo(){
   }
   const cerrado=T.fase!=='grupos';
   h += T.grupos.map((g,gi)=>{ const cl=clasifGrupo(g);
-    return `<div class="card"><h2>Grupo ${g.nombre}</h2>
+    return `<div class="card"><h2>${T.grupos.length===1?'Todos contra todos':'Grupo '+g.nombre}</h2>
       <table class="clas"><tr><th>#</th><th>Pareja</th><th>PJ</th><th>G</th><th style="text-align:right">Juegos</th></tr>
       ${cl.map((x,i)=>`<tr><td>${i+1}</td><td>${nomPareja(T,x.p)}</td><td>${x.pj}</td><td>${x.pg}</td><td class="r">${x.jf}-${x.jc}</td></tr>`).join('')}</table>
       <div style="margin-top:6px">${g.partidos.map((m,mi)=>filaPartidoTo(T,m,`g,${gi},${mi}`,cerrado)).join('')}</div></div>`; }).join('');
   const todosGrupos=T.grupos.every(g=>g.partidos.every(hecho));
-  if(T.fase==='grupos') h+=`<div class="card"><button class="btn full" id="toCuadro" ${todosGrupos?'':'disabled'}>Cerrar grupos y montar el cuadro</button>
-    <p class="sub" style="margin:8px 0 0;text-align:center">${todosGrupos?'Ya están todos los resultados de los grupos.':'Faltan resultados de grupos. En cada partido no puede haber empate.'}</p></div>`;
+  const liga=T.grupos.length===1, sinElim=liga && T.plan.elim==='no';
+  const txtCerrar = sinElim ? 'Cerrar la liguilla: gana el 1.º' : liga ? (T.plan.elim==='final'?'Cerrar la liguilla y montar la final':'Cerrar la liguilla y montar las semis') : 'Cerrar grupos y montar el cuadro';
+  if(T.fase==='grupos') h+=`<div class="card"><button class="btn full" id="toCuadro" ${todosGrupos?'':'disabled'}>${txtCerrar}</button>
+    <p class="sub" style="margin:8px 0 0;text-align:center">${todosGrupos?'Ya están todos los resultados.':'Faltan resultados. En cada partido no puede haber empate.'}${liga?' Desempata: victorias, diferencia de juegos y juegos a favor.':''}</p></div>`;
   (T.cuadro||[]).forEach((r,ri)=>{ const bloq=ri<T.cuadro.length-1;
     h+=`<div class="card"><h2>${nombreRonda(r.length)}</h2>${r.map((m,mi)=>filaPartidoTo(T,m,`c,${ri},${mi}`,bloq)).join('')}</div>`; });
   (T.conso||[]).forEach((r,ri)=>{ const bloq=ri<T.conso.length-1;
     h+=`<div class="card"><h2>Consolación · ${nombreRonda(r.length)}</h2>${r.map((m,mi)=>filaPartidoTo(T,m,`k,${ri},${mi}`,bloq)).join('')}</div>`; });
-  if(T.fase==='fin'){ const f=T.cuadro[T.cuadro.length-1][0];
+  if(T.fase==='fin'){ const cp=campeonesTorneo(T);
     const cf=T.conso&&T.conso.length ? T.conso[T.conso.length-1] : null;
     const plata = cf && cf.length===1 && hecho(cf[0]) ? `<div style="margin-top:10px;font-size:14px">🥈 Consolación: ${nomPareja(T,ganaM(cf[0]))}</div>` : '';
-    h+=`<div class="card campeon"><div class="copa">🏆</div><b>${nomPareja(T,ganaM(f))}</b><div>Campeones del torneo</div>${plata}</div>`; }
+    h+=`<div class="card campeon"><div class="copa">🏆</div><b>${nomPareja(T,cp.w)}</b><div>Campeones del torneo${cp.liga?' (primeros de la liguilla)':''}</div>${plata}</div>`; }
   const conInvT=m=>[...T.parejas[m.a],...T.parejas[m.b]].some(esInvitado);
   const jugados=todosPartidos(T).filter(m=>hecho(m)&&!conInvT(m)).length, conInv=todosPartidos(T).filter(m=>hecho(m)&&conInvT(m)).length;
   h+=`<div class="card"><div class="acciones" style="margin-top:0">
       <button class="btn" id="toEnviar" ${T.enviado||T.fase!=='fin'?'disabled':''}>${T.enviado?'✔ Guardado en el ranking y la vitrina':jugados?`Pasar ${jugados} partidos al ranking y guardar el torneo`:'Guardar el torneo en la vitrina'}</button>
       <button class="btn sec" id="toBorrar">${T.enviado?'Nuevo torneo':'Descartar'}</button></div>
-    <p class="sub" style="margin:8px 0 0">${T.fase==='fin'?'Cuentan sin confirmar porque estabais todos delante. Los campeones quedan en la vitrina para siempre.':'Se pasa al ranking cuando se juegue la final.'}${conInv?` Los ${conInv} partidos con invitados no pasan al ranking.`:''}</p></div>`;
+    <p class="sub" style="margin:8px 0 0">${T.fase==='fin'?'Cuentan sin confirmar porque estabais todos delante. Los campeones quedan en la vitrina para siempre.':(T.grupos.length===1 && T.plan.elim==='no' ? 'Se pasa al ranking al cerrar la liguilla.' : 'Se pasa al ranking cuando se juegue la final.')}${conInv?` Los ${conInv} partidos con invitados no pasan al ranking.`:''}</p></div>`;
   $('toJuego').innerHTML=h;
 }
 const cambiaPlan=()=>{ const pl=E.toPlan;
@@ -1655,7 +1672,9 @@ $('toModoManual').onclick=()=>{ toModo='manual'; toSorteo=null; pintarTorneo(); 
 $('toChips').addEventListener('click',ev=>{ const b=ev.target.closest('[data-to]'); if(!b) return; const id=b.dataset.to;
   const i=toSel.indexOf(id); i>=0?toSel.splice(i,1):toSel.push(id); toSorteo=null; pintarTorneo(); });
 $('toParejas').addEventListener('click',ev=>{ if(ev.target.id==='toSortear'){ toSorteo=sortearParejas(toSel); pintarTorneo(); } });
-$('toFormatos').addEventListener('click',ev=>{ const b=ev.target.closest('[data-op]'); if(!b) return; toFormato=b.dataset.op; pintarTorneo(); });
+$('toFormatos').addEventListener('click',ev=>{
+  const t=ev.target.closest('[data-tipo-to]'); if(t){ if(t.dataset.tipoTo!==toTipo){ toTipo=t.dataset.tipoTo; toFormato=null; pintarTorneo(); } return; }
+  const b=ev.target.closest('[data-op]'); if(!b) return; toFormato=b.dataset.op; pintarTorneo(); });
 $('toMontar').onclick=()=>{ const ps=parejasConfig(); const op=opcionesTorneo(ps.length,E.toPlan).find(o=>o.clave===toFormato); if(!op) return;
   E.torneo=montarTorneo(ps.map(p=>[...p]), op, E.toPlan); toSel=[]; toSorteo=null; toFormato=null; guardar(); pintarTorneo(); window.scrollTo(0,0); };
 $('toJuego').addEventListener('change',ev=>{ const i=ev.target.closest('input[data-t]'); if(!i) return; const T=E.torneo;
@@ -1667,6 +1686,7 @@ $('toJuego').addEventListener('change',ev=>{ const i=ev.target.closest('input[da
 $('toJuego').addEventListener('click',async ev=>{
   const T=E.torneo; if(!T) return;
   if(ev.target.id==='toCuadro'){
+    if(T.grupos.length===1 && T.plan.elim==='no'){ T.cuadro=[]; T.fase='fin'; guardar(); pintarTorneo(); return; } // sin eliminatoria: gana el primero
     const r0=primeraRonda(T), desde=Math.max(...T.grupos.flatMap(g=>g.partidos).map(m=>m.turno??0))+1;
     programar(T,r0,desde); T.cuadro=[r0];
     if(T.plan.conso){ const c0=primeraConso(T,r0); if(c0){ programar(T,c0,desde); T.conso=[c0]; } }
@@ -1690,10 +1710,17 @@ const nombreDe = x => (x && x.id && NOMBRE[x.id]) ? NOMBRE[x.id] : ((x && x.n) |
 const nombresDe = l => { const n=(l||[]).map(nombreDe); return n.length<2 ? (n[0]||'') : n.slice(0,-1).join(', ')+' y '+n[n.length-1]; };
 const esDe = (l,p) => (l||[]).some(x=>x && x.id===p);
 const historialTorneos = () => (E.torneos||[]).filter(x=>x && x.datos).slice().sort((x,y)=>t(y.fecha)-t(x.fecha));
+/** Campeones y subcampeones: los de la final o, sin eliminatoria, el 1.º y el 2.º de la liguilla. */
+function campeonesTorneo(T){
+  if(!T.cuadro || !T.cuadro.length){ const c=clasifGrupo(T.grupos[0]); return {w:c[0].p, l:c[1]&&c[1].p, liga:true}; }
+  const f=T.cuadro[T.cuadro.length-1][0], w=ganaM(f); return {w, l: w===f.a ? f.b : f.a, f};
+}
 function resumenTorneo(T){
-  const f=T.cuadro[T.cuadro.length-1][0], w=ganaM(f), l = w===f.a ? f.b : f.a;
+  const cp=campeonesTorneo(T), w=cp.w, l=cp.l, f=cp.f;
   const cf=T.conso&&T.conso.length ? T.conso[T.conso.length-1] : null;
-  const r={campeones:T.parejas[w].map(personaDe), sub:T.parejas[l].map(personaDe), parejas:T.parejas.length, final: w===f.a ? f.ga+'-'+f.gb : f.gb+'-'+f.ga};
+  const r={campeones:T.parejas[w].map(personaDe), parejas:T.parejas.length};
+  if(l!=null) r.sub=T.parejas[l].map(personaDe);
+  if(f) r.final = w===f.a ? f.ga+'-'+f.gb : f.gb+'-'+f.ga;
   if(cf && cf.length===1 && hecho(cf[0])) r.conso=T.parejas[ganaM(cf[0])].map(personaDe);
   return r;
 }
