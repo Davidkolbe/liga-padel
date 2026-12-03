@@ -85,6 +85,18 @@ nav button.apuntar .i{background:var(--verde);color:var(--bola);width:44px;heigh
 .partido .score{font-variant-numeric:tabular-nums;letter-spacing:2px;white-space:nowrap}
 .partido .meta{font-size:12px;color:var(--gris);margin-top:4px;display:flex;justify-content:space-between;gap:8px}
 .partido.pend{border-color:var(--naranja);background:#fff8f0}
+.partido[data-partido]{cursor:pointer}
+.partido .cron{margin-top:7px;font-size:13px;line-height:1.35;background:var(--fondo);border-radius:8px;padding:6px 9px;color:var(--tinta)}
+.partido .contar{margin-top:6px;font-size:13px;font-weight:600;color:var(--verde)}
+.hojaP{position:fixed;inset:0;z-index:70;background:rgba(10,30,22,.5);display:flex;align-items:flex-end;justify-content:center}
+.hojaP .caja{background:#fff;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px 16px calc(22px + env(safe-area-inset-bottom, 0px))}
+.hojaP .tit{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.hojaP .tit h2{margin:0}
+.hojaP .cerrar{border:0;background:var(--fondo);border-radius:50%;width:36px;height:36px;font-size:18px;cursor:pointer}
+.hojaP .fotoP{width:100%;border-radius:12px;margin:6px 0 4px;display:block}
+.hojaP .txtCron{font-size:16px;line-height:1.45;margin:8px 0 2px;white-space:pre-wrap}
+.hojaP textarea{width:100%;min-height:96px;font:15px/1.4 inherit;border:1px solid var(--linea);border-radius:10px;padding:9px;box-sizing:border-box;resize:vertical}
+.hojaP .fila2{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
 .acciones{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .btn{border:0;border-radius:10px;padding:11px 14px;font-weight:700;background:var(--verde);color:#fff}
 .btn.sec{background:#eef2f0;color:var(--tinta)}
@@ -178,6 +190,7 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
 
 <section id="entrada" class="entrada oculto"><div class="dentro" id="entradaDentro"></div></section>
 <div id="portada" class="portada oculto" role="dialog" aria-label="Foto de la semana"></div>
+<div id="hojaP" class="hojaP oculto" role="dialog" aria-modal="true" aria-label="Partido"><div class="caja" id="hojaPCaja"></div></div>
 
 <div class="app oculto" id="app">
   <header>
@@ -585,7 +598,10 @@ function avisoWhatsApp(m){
   const txt=`He apuntado en la liga de pádel: ${que}. Si no fue así, tenéis 24 h para decirlo en la app 👉 ${location.origin}${location.pathname}`;
   return 'https://wa.me/?text='+encodeURIComponent(txt);
 }
-function htmlPartido(m,d,pend){
+const corta=(s,n)=>{ s=String(s).replace(/\s+/g,' ').trim(); return s.length>n ? s.slice(0,n-1).trimEnd()+'…' : s; };
+/** Crónica de un partido: si no tiene nada la escribe cualquiera; si ya tiene, quien la escribió o uno de los cuatro (igual que en la hoja). */
+function puedeCronica(m,quien){ if(!quien || m.estado==='rechazado') return false; if(!m.cronica && !m.foto) return true; return [...m.a,...m.b].includes(quien) || m.cronica_por===quien; }
+function htmlPartido(m,d,pend,enHoja){
   const w=empate(m)?-1:ganador(m); const fecha=new Date(m.fecha).toLocaleDateString('es-ES',{weekday:'short',day:'numeric',month:'short'});
   const sc = m.pts? [m.pts[0]+'',m.pts[1]+''] : [(m.sets||[]).map(s=>s[0]).join(' '), (m.sets||[]).map(s=>s[1]).join(' ')];
   const eq=(e,i)=>`<div class="eq ${w===i?'gana':''}"><span>${w===i?'🏅 ':''}${e.map(p=>esc(nom(p))).join(' / ')}</span><span class="score">${sc[i]}</span></div>`;
@@ -599,7 +615,80 @@ function htmlPartido(m,d,pend){
                : `<div class="sub" style="margin-top:6px;font-size:12px">Lo apuntó ${esc(nom(m.por))}. Lo confirma ${otros||'alguien de la otra pareja'}.</div>`;
   }
   const dTxt = d!=null ? `<span>${d>=0?'+':'−'}${Math.abs(d)} pts${m.origen==='americano'?' · americano':m.origen==='torneo'?' · torneo':''}${m.inacabado?' · sin terminar':''}</span>` : (m.inacabado?'<span>sin terminar</span>':'');
-  return `<div class="partido ${pend?'pend':''}">${eq(m.a,0)}${eq(m.b,1)}<div class="meta"><span>${fecha}</span>${dTxt}</div>${acc}</div>`;
+  let cron='';
+  if(!enHoja){
+    if(m.cronica) cron=`<div class="cron">📝 ${esc(corta(m.cronica,110))}${m.foto?' 📸':''}</div>`;
+    else if(m.foto) cron=`<div class="cron">📸 Hay foto del partido</div>`;
+    else if(E.yo && m.estado!=='rechazado' && [...m.a,...m.b].includes(E.yo)) cron=`<div class="contar">✍️ Contar cómo fue</div>`;
+  }
+  return `<div class="partido ${pend?'pend':''}"${enHoja?'':` data-partido="${esc(m.id)}"`}>${eq(m.a,0)}${eq(m.b,1)}<div class="meta"><span>${fecha}</span>${dTxt}</div>${cron}${acc}</div>`;
+}
+
+/* ---- crónica y foto de cada partido ---- */
+const FOTOS_P={};          // id del partido -> {fid,data}; solo en memoria, se piden al abrir el partido
+let abiertoP=null;
+document.addEventListener('click',ev=>{
+  const c=ev.target.closest('[data-partido]'); if(!c || ev.target.closest('button,a,input,textarea,label')) return;
+  abrirPartido(c.dataset.partido);
+});
+$('hojaP').addEventListener('click',ev=>{ if(ev.target.id==='hojaP' || ev.target.closest('[data-cerrarP]')) cerrarPartido(); });
+document.addEventListener('keydown',ev=>{ if(ev.key==='Escape' && abiertoP) cerrarPartido(); });
+function cerrarPartido(){ abiertoP=null; $('hojaP').classList.add('oculto'); $('hojaPCaja').innerHTML=''; }
+function abrirPartido(id){
+  const m=E.partidos.find(x=>x.id===id); if(!m) return; abiertoP=id;
+  const puede=puedeCronica(m,E.yo), jugo=[...m.a,...m.b].includes(E.yo);
+  let h=`<div class="tit"><h2>${m.cronica||m.foto?'📝 Cómo fue':'🎾 El partido'}</h2><button class="cerrar" data-cerrarP aria-label="Cerrar">✕</button></div>${htmlPartido(m,null,false,true)}`;
+  if(m.foto) h+=`<div id="fotoPBox"><p class="sub">Cargando la foto…</p></div>`;
+  if(m.cronica) h+=`<p class="txtCron">${esc(m.cronica)}</p><p class="sub">Lo cuenta ${esc(nom(m.cronica_por))}</p>`;
+  if(!m.cronica && !m.foto) h+=`<p class="sub" style="margin-top:8px">Todavía nadie ha contado cómo fue.</p>`;
+  if(puede){
+    h+=`<h2 style="margin-top:14px">${m.cronica?'✏️ Cambiar la crónica':'✍️ Contar cómo fue'}</h2>
+      <textarea id="txtP" maxlength="280" placeholder="Lo que pasó: el punto del partido, la remontada, quién rompió la pala…">${esc(m.cronica||'')}</textarea>
+      <div class="sub" id="cuentaP" style="text-align:right"></div>
+      <div class="fila2"><label class="btn sec peq" style="cursor:pointer">📸 ${m.foto?'Cambiar la foto':'Poner una foto'}<input type="file" id="inFotoP" accept="image/*" hidden></label>
+      ${m.foto?'<label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="quitarFotoP"> Quitar la foto</label>':''}</div>
+      <div class="sub" id="notaFotoP" style="margin-top:4px"></div>
+      <button class="btn" id="btnGuardarP" style="width:100%;margin-top:12px">Guardar</button>`;
+  } else if(!E.yo){
+    h+=`<p class="sub" style="margin-top:12px">Para escribir aquí, primero elige quién eres (arriba, en «Soy…»).</p>`;
+  } else if(!jugo && (m.cronica||m.foto)){
+    h+=`<p class="sub" style="margin-top:12px">Esta crónica la puede cambiar quien la escribió o alguno de los que jugaron.</p>`;
+  }
+  $('hojaPCaja').innerHTML=h; $('hojaP').classList.remove('oculto');
+  if(m.foto) traerFotoP(m);
+  if(puede){
+    let imagen=null;
+    const cuenta=()=>{ $('cuentaP').textContent=$('txtP').value.length+' / 280'; }; cuenta();
+    $('txtP').addEventListener('input',cuenta);
+    $('inFotoP').addEventListener('change',async ev=>{
+      const file=ev.target.files&&ev.target.files[0]; ev.target.value=''; if(!file) return;
+      $('notaFotoP').textContent='Preparando la foto…';
+      try{ imagen=await reducirFoto(file); $('notaFotoP').innerHTML='Foto lista. Se sube al pulsar Guardar.<img class="fotoP" alt="Foto elegida" src="'+imagen+'">'; }
+      catch(e){ imagen=null; $('notaFotoP').textContent=e.message; }
+    });
+    $('btnGuardarP').onclick=async()=>{
+      const texto=$('txtP').value.trim(), quitar=!!($('quitarFotoP')&&$('quitarFotoP').checked&&!imagen);
+      if(texto.length>280){ toast('Como mucho 280 letras'); return; }
+      $('btnGuardarP').disabled=true; $('btnGuardarP').textContent=imagen?'Subiendo la foto…':'Guardando…';
+      const ok=await enviar({accion:'cronica',id,por:E.yo,texto,imagen:imagen||undefined,quitarFoto:quitar||undefined},
+        ()=>{ const x=E.partidos.find(y=>y.id===id); x.cronica=texto||undefined; x.cronica_por=texto?E.yo:(x.cronica_por);
+              if(imagen){ x.foto='demo'+Date.now(); FOTOS_P[id]={fid:x.foto,data:imagen}; } else if(quitar){ delete x.foto; }
+              if(!x.cronica && !x.foto) delete x.cronica_por; },
+        'Guardado. Ya lo ve todo el grupo.');
+      if(ok){ const x=E.partidos.find(y=>y.id===id); if(imagen && x && x.foto) FOTOS_P[id]={fid:x.foto,data:imagen}; abrirPartido(id); }
+      else if($('btnGuardarP')){ $('btnGuardarP').disabled=false; $('btnGuardarP').textContent='Guardar'; }
+    };
+  }
+}
+async function traerFotoP(m){
+  const pinta=f=>{ if(abiertoP!==m.id || !$('fotoPBox')) return; $('fotoPBox').innerHTML = f&&f.data ? `<img class="fotoP" alt="Foto del partido" src="${f.data}">` : '<p class="sub">No se ha podido cargar la foto.</p>'; };
+  const g=FOTOS_P[m.id]; if(g && g.fid===m.foto){ pinta(g); return; }
+  if(DEMO){ pinta(g); return; }
+  try{ const j=await api({accion:'fotoPartido',id:m.id,tengo:g&&g.fid});
+    const f=j.foto; if(!f){ pinta(null); return; }
+    if(f.igual){ pinta(g); return; }
+    if(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f.data||'')){ FOTOS_P[m.id]={fid:f.fid,data:f.data}; pinta(FOTOS_P[m.id]); } else pinta(null);
+  }catch(e){ pinta(null); }
 }
 document.addEventListener('click',ev=>{
   const c=ev.target.closest('[data-confirmar]'), r=ev.target.closest('[data-rechazar]');
@@ -734,6 +823,8 @@ function textoCronica(){
   L.push(`📰 *La crónica de la ${LIGA}*`, `${D.partidos} partidos en los últimos 7 días`, '');
   L.push('🏆 *Arriba del todo*'); ['🥇','🥈','🥉'].forEach((m,i)=>{const p=D.ord[i]; if(p) L.push(`${m} ${nom(p)} · ${D.R[p]}`);});
   if(D.premios.length){ L.push('', `🎖️ *Los premios de la quincena* (se cierran el ${D.cierre})`); D.premios.forEach(pr=>L.push(`${pr.ico} ${pr.tit}: ${listaNombres(pr.quien)}${pr.k==='mata'?' ('+pr.det.split(' · ').pop()+')':''}`)); }
+  const contadas=E.partidos.filter(m=>m.cronica && m.estado!=='rechazado' && t(m.fecha)>Date.now()-7*DIA).sort((x,y)=>t(x.fecha)-t(y.fecha));
+  if(contadas.length){ L.push('', '📝 *Lo que se contó*'); contadas.forEach(m=>L.push(`${listaNombres(m.a)} – ${listaNombres(m.b)} (${marcador(m)}${m.inacabado?', sin terminar':''}): ${corta(m.cronica,200)}`)); }
   L.push('', 'Apuntad los partidos en la app 🎾', location.href.split('#')[0]);
   return L.join('\n');
 }
