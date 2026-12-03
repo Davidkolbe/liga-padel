@@ -785,7 +785,10 @@ let apProximo=null;
 const fechaProx = c => { const d=new Date(c); return d.toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'short'})+' · '+d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}); };
 /** De cuatro jugadores, las parejas más igualadas según el ranking (03-12-2026). */
 function parejasIgualadas(cuatro){
-  const R=calcular().R, r=x=>R[x]??1000, op=[[[0,1],[2,3]],[[0,2],[1,3]],[[0,3],[1,2]]];
+  // Solo si los cuatro tienen al menos 3 partidos que cuentan: antes, todos están en 1000 y la sugerencia no dice nada (David, 03-12-2026)
+  const {R,ms}=calcular(), S=estadisticas(ms.filter(m=>!m.inacabado));
+  if(cuatro.length!==4 || cuatro.some(x=>!S[x] || S[x].pj<3)) return null;
+  const r=x=>R[x]??1000, op=[[[0,1],[2,3]],[[0,2],[1,3]],[[0,3],[1,2]]];
   let mejor=null;
   op.forEach(([ia,ib])=>{ const a=ia.map(i=>cuatro[i]), b=ib.map(i=>cuatro[i]);
     const ea=1/(1+Math.pow(10,((r(b[0])+r(b[1]))/2-(r(a[0])+r(a[1]))/2)/400));
@@ -817,7 +820,7 @@ function pintarProximos(){
     if(E.yo && E.yo===p.por) acc+=`<button class="btn sec peq" data-prox-borra="${esc(p.id)}">Borrar</button>`;
     return `<div class="prox ${f===0?'lleno':''}"><div class="cuando">${esc(fechaProx(p.cuando))}${p.sitio?' · '+esc(p.sitio):''}</div>
       <div class="quien">${p.jugadores.map(x=>esc(nom(x))).join(', ')||'—'} ${f? `<span class="falta">· ${f===1?'falta uno':'faltan '+f}</span>` : '<span class="sub">· completo ✅</span>'}</div>
-      ${f===0 ? (eq=>`<div class="sub" style="margin-top:3px">⚖️ Lo más igualado: ${esc(listaNombres(eq.a))} contra ${esc(listaNombres(eq.b))} (${Math.round(eq.ea*100)} % – ${100-Math.round(eq.ea*100)} %)</div>`)(parejasIgualadas(p.jugadores)) : ''}
+      ${f===0 ? (eq=>eq?`<div class="sub" style="margin-top:3px">⚖️ Lo más igualado según el ranking: ${esc(listaNombres(eq.a))} contra ${esc(listaNombres(eq.b))} (${Math.round(eq.ea*100)} % – ${100-Math.round(eq.ea*100)} %)</div>`:'')(parejasIgualadas(p.jugadores)) : ''}
       ${pasado && f===0 ? '<div class="sub" style="margin-top:3px">¿Cómo quedó?</div>'
         : !pasado ? `<div class="sub" style="margin-top:3px">A partir de las ${new Date(p.cuando).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}${esHoy(p.cuando)?'':' de ese día'} podrás apuntar aquí el resultado, la crónica y la foto.</div>` : ''}
       ${acc?`<div class="acciones">${acc}</div>`:''}</div>`; }).join('')+'</div>';
@@ -840,8 +843,8 @@ document.addEventListener('click',ev=>{
   const b=ev.target.closest('[data-prox-entra],[data-prox-sale],[data-prox-borra],[data-prox-res],[data-prox-cal]'); if(!b) return;
   const id=b.dataset.proxEntra||b.dataset.proxSale||b.dataset.proxBorra||b.dataset.proxRes||b.dataset.proxCal, p=(E.proximos||[]).find(x=>x.id===id); if(!p) return;
   if(b.dataset.proxCal){ alCalendario(p); return; }
-  if(b.dataset.proxRes){ const eq=parejasIgualadas(p.jugadores); apProximo=id; sel=[...eq.a,...eq.b]; sets=[[0,0],[0,0],[0,0]]; inac=false; ver('apuntar'); apProximo=id;
-    toast('Están puestas las parejas más igualadas. Si jugasteis de otra forma, toca los nombres para cambiarlas.'); return; }
+  if(b.dataset.proxRes){ const eq=parejasIgualadas(p.jugadores); apProximo=id; sel=eq?[...eq.a,...eq.b]:p.jugadores.slice(0,4); sets=[[0,0],[0,0],[0,0]]; inac=false; ver('apuntar'); apProximo=id;
+    toast('Comprueba las parejas: los dos primeros que tocas van juntos. Si no es así, toca los nombres para cambiarlas.'); return; }
   b.disabled=true;
   if(b.dataset.proxEntra) enviar({accion:'apuntarseProximo',id,por:E.yo}, ()=>{ p.jugadores.push(E.yo); }, '¡Apuntado!');
   else if(b.dataset.proxSale) enviar({accion:'salirseProximo',id,por:E.yo}, ()=>{ p.jugadores=p.jugadores.filter(x=>x!==E.yo); }, 'Te has salido. Avisa en el grupo para que alguien coja tu sitio.');
