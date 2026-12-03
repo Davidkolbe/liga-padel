@@ -527,7 +527,7 @@ function pintarRanking(){
   const antes=calcular(hace7); const ordAntes=orden(antes.R,antes.ms);
   const S=estadisticas(ms);
   $('ranking').innerHTML = ord.map((p,i)=>{
-    const s=S[p]; if(!s||!s.pj) return `<div class="fila"><div class="pos">–</div><div class="nom">${esc(nom(p))}<small>sin partidos esta temporada</small></div></div>`;
+    const s=S[p]; if(!s||!s.pj) return `<div class="fila ${p===E.yo?'soy':''}"><div class="pos">–</div><div class="nom">${esc(nom(p))}<small>todavía sin partidos</small></div><div class="elo" style="color:var(--gris)">${R[p]??1000}</div><div class="mov"></div></div>`;
     const ia=ordAntes.indexOf(p), mov = (antes.ms.length && ia>=0) ? ia-i : 0;
     const movTxt = mov>0?`<span class="sube">▲${mov}</span>`:mov<0?`<span class="baja">▼${-mov}</span>`:`<span class="igual">=</span>`;
     const racha = s.racha>=3?`<span class="racha w">🔥 ${s.racha}</span>`:s.racha<=-3?`<span class="racha l">🥶 ${-s.racha}</span>`:'';
