@@ -97,6 +97,8 @@ nav button.apuntar .i{background:var(--verde);color:var(--bola);width:44px;heigh
 .hojaP .txtCron{font-size:16px;line-height:1.45;margin:8px 0 2px;white-space:pre-wrap}
 .hojaP textarea{width:100%;min-height:96px;font:15px/1.4 inherit;border:1px solid var(--linea);border-radius:10px;padding:9px;box-sizing:border-box;resize:vertical}
 .hojaP .fila2{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+#apTxt{width:100%;min-height:74px;font:15px/1.4 inherit;border:1px solid var(--linea);border-radius:10px;padding:9px;box-sizing:border-box;resize:vertical}
+#apFotoNota img{width:100%;border-radius:12px;margin-top:6px;display:block}
 .acciones{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .btn{border:0;border-radius:10px;padding:11px 14px;font-weight:700;background:var(--verde);color:#fff}
 .btn.sec{background:#eef2f0;color:var(--tinta)}
@@ -258,6 +260,11 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
         <div class="sets" id="sets"></div>
         <button class="chip" id="btnInacabado" type="button" style="margin-top:12px">⏸️ No se terminó</button>
         <p class="sub" id="apAviso" style="margin:8px 0 0"></p>
+        <h2 style="margin-top:16px">✍️ Cómo fue <span class="sub" style="font-weight:400">(si quieres)</span></h2>
+        <textarea id="apTxt" maxlength="280" placeholder="El punto del partido, la remontada, quién rompió la pala…"></textarea>
+        <div class="sub" id="apCuenta" style="text-align:right">0 / 280</div>
+        <label class="btn sec peq" style="cursor:pointer">📸 <span id="apFotoTxt">Poner una foto</span><input type="file" id="apFoto" accept="image/*" hidden></label>
+        <div class="sub" id="apFotoNota" style="margin-top:4px"></div>
         <button class="btn full" id="btnGuardar" style="margin-top:12px">Guardar partido</button>
         <p class="sub" style="margin:8px 0 0;text-align:center">Cuenta al momento. La otra pareja tiene 24 horas para decir «No fue así».</p>
       </div>
@@ -728,8 +735,32 @@ $('btnGuardar').onclick=async()=>{
   const ok=await enviar({accion:'apuntar',a,b,sets:s,inacabado:sinTerminar,por:E.yo},
     ()=>{ const ahora=new Date().toISOString(); E.partidos.push({id:'m'+Date.now(),fecha:ahora,creado:ahora,a,b,sets:s,estado:'ok',por:E.yo,origen:'partido',confirmado_por:'',inacabado:sinTerminar||undefined}); },
     sinTerminar ? 'Guardado como sin terminar: queda el marcador, pero nadie sube ni baja.' : 'Guardado y ya cuenta. Avisa a la otra pareja con el botón de WhatsApp: tienen 24 h para decir si no fue así.');
-  if(ok){ sel=[]; sets=[[0,0],[0,0],[0,0]]; inac=false; ver('ranking'); } else pintarApuntar();
+  if(ok){
+    const texto=$('apTxt').value.trim(), imagen=apImagen;
+    if(texto || imagen){ // la crónica y la foto, en el partido que se acaba de guardar
+      const m=E.partidos.filter(x=>x.por===E.yo && x.origen==='partido' && x.a.join()===a.join() && x.b.join()===b.join())
+        .sort((x,y)=>t(y.creado||y.fecha)-t(x.creado||x.fecha))[0];
+      if(m){
+        if(imagen) toast('Subiendo la foto…');
+        const ok2=await enviar({accion:'cronica',id:m.id,por:E.yo,texto,imagen:imagen||undefined},
+          ()=>{ const x=E.partidos.find(y=>y.id===m.id); if(texto){ x.cronica=texto; x.cronica_por=E.yo; } if(imagen) x.foto='demo'+Date.now(); },
+          'Guardado'+(texto&&imagen?' con su crónica y su foto.':texto?' con su crónica.':' con su foto.')+(sinTerminar?'':' Avisa a la otra pareja con el botón de WhatsApp.'));
+        const x=E.partidos.find(y=>y.id===m.id); if(ok2 && imagen && x && x.foto) FOTOS_P[m.id]={fid:x.foto,data:imagen};
+        if(!ok2) toast('El partido está guardado, pero la crónica no. Ábrelo y vuelve a intentarlo.');
+      }
+    }
+    sel=[]; sets=[[0,0],[0,0],[0,0]]; inac=false; limpiarCronAp(); ver('ranking');
+  } else pintarApuntar();
 };
+let apImagen=null;
+function limpiarCronAp(){ apImagen=null; $('apTxt').value=''; $('apCuenta').textContent='0 / 280'; $('apFotoNota').innerHTML=''; $('apFotoTxt').textContent='Poner una foto'; }
+$('apTxt').addEventListener('input',()=>{ $('apCuenta').textContent=$('apTxt').value.length+' / 280'; });
+$('apFoto').addEventListener('change',async ev=>{
+  const file=ev.target.files&&ev.target.files[0]; ev.target.value=''; if(!file) return;
+  $('apFotoNota').textContent='Preparando la foto…';
+  try{ apImagen=await reducirFoto(file); $('apFotoNota').innerHTML='Foto lista: se sube al guardar el partido.<img alt="Foto elegida" src="'+apImagen+'">'; $('apFotoTxt').textContent='Cambiar la foto'; }
+  catch(e){ apImagen=null; $('apFotoNota').textContent=e.message; }
+});
 
 /* ---- piques ---- */
 function pintarPiques(){
