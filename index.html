@@ -205,6 +205,7 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
 .racha.s{background:#e4f3ec;color:#0d5c45}
 .porra{margin-top:8px;padding-top:8px;border-top:1px dashed var(--linea)}
 .porra .acciones{margin-top:6px}
+.porra .apuestas{font-size:13.5px;margin-top:3px}
 .opPar{display:block;width:100%;text-align:left;margin-top:8px}
 #mesResumen{font:inherit;font-size:16px;padding:8px;border:1.5px solid var(--linea);border-radius:10px;background:#fff;color:var(--tinta);width:100%;margin-bottom:10px}
 </style>
@@ -462,7 +463,7 @@ function aplicar(j){
 }
 let cargando=false;
 async function sincronizar(){
-  if(DEMO || !E.codigo || cargando) return; cargando=true; pintarEstado('Actualizando…');
+  if(DEMO || !E.codigo || cargando || enVuelo) return; cargando=true; pintarEstado('Actualizando…');
   try{ aplicar(await api({accion:'leer'})); if(!$('app').classList.contains('oculto')) pintarTodo(); }
   catch(e){ errorRed(e); }
   finally{ cargando=false; pintarEstado(); }
@@ -472,9 +473,19 @@ function errorRed(e){
   else if(e && e.message==='pin'){ E.pin=null; guardar(); toast('Para apuntar, primero pon tu PIN.'); if(E.yo) pantallaPin(E.yo,true); else entrada(); }
   else toast(e && e.message && e.message!=='Failed to fetch' ? 'No se ha guardado: '+e.message : 'Sin conexión. Enseño lo último que había.');
 }
-/** Manda una acción a la hoja. En modo demo la hace aquí mismo. */
-async function enviar(cuerpo, local, okMsg){
+/** Manda una acción a la hoja. En modo demo la hace aquí mismo.
+    Con «alMomento» (03-12-2026: apostar iba lento) el cambio se ve ya y se guarda por detrás;
+    si la hoja lo rechaza, se avisa y se vuelve a lo que de verdad hay en la hoja. */
+let enVuelo=0;
+async function enviar(cuerpo, local, okMsg, alMomento){
   if(DEMO){ local(); guardar(); pintarTodo(); toast(okMsg); return true; }
+  if(alMomento){
+    local(); guardar(); pintarTodo(); toast(okMsg);
+    enVuelo++; pintarEstado('Guardando…');
+    try{ const j=await api(cuerpo); enVuelo--; if(!enVuelo){ aplicar(j); pintarTodo(); } return true; } // si hay más cambios en camino, manda el último
+    catch(e){ enVuelo--; errorRed(e); sincronizar(); return false; }
+    finally{ if(!enVuelo) pintarEstado(); }
+  }
   pintarEstado('Guardando…');
   try{ aplicar(await api(cuerpo)); pintarTodo(); toast(okMsg); return true; }
   catch(e){ errorRed(e); sincronizar(); return false; }
@@ -676,6 +687,19 @@ function avisoWhatsApp(m){
   const txt=`He apuntado en la liga de pádel${m.amistoso?' un amistoso (no cuenta para el ranking)':''}: ${que}. Si no fue así, tenéis 24 h para decirlo en la app 👉 ${location.origin}${location.pathname}`;
   return 'https://wa.me/?text='+encodeURIComponent(txt);
 }
+/** La porra de un partido ya jugado: quién acertó y quién no. */
+function porraDelPartido(m){
+  const J=E.proxJugados||{}, prox=Object.keys(J).find(k=>J[k]===m.id); if(!prox) return null;
+  const ap=porraDe(prox).filter(x=>NOMBRE[x.quien]); if(!ap.length) return null;
+  if(m.inacabado) return {anulada:true, ap};
+  const w=ganador(m)===0?m.a:m.b, si=ap.filter(x=>mismaPareja(x.gana,w)), no=ap.filter(x=>!mismaPareja(x.gana,w));
+  return {si:si.map(x=>x.quien), no:no.map(x=>x.quien), ap};
+}
+function textoPorraPartido(m){
+  const r=porraDelPartido(m); if(!r) return '';
+  if(r.anulada) return `🔮 Porra anulada: el partido no se terminó (${r.ap.length} apuesta${r.ap.length>1?'s':''}).`;
+  return '🔮 ' + (r.si.length?`Acertaron ${listaNombres(r.si)}`:'Nadie acertó') + (r.no.length?` · fallaron ${listaNombres(r.no)}`:'');
+}
 const corta=(s,n)=>{ s=String(s).replace(/\s+/g,' ').trim(); return s.length>n ? s.slice(0,n-1).trimEnd()+'…' : s; };
 /** Crónica de un partido: si no tiene nada la escribe cualquiera; si ya tiene, quien la escribió o uno de los cuatro (igual que en la hoja). */
 function puedeCronica(m,quien){ if(!quien || m.estado==='rechazado') return false; if(!m.cronica && !m.foto) return true; return [...m.a,...m.b].includes(quien) || m.cronica_por===quien; }
@@ -699,6 +723,7 @@ function htmlPartido(m,d,pend,enHoja){
     else if(m.foto) cron=`<div class="cron">📸 Hay foto del partido</div>`;
     else if(E.yo && m.estado!=='rechazado' && [...m.a,...m.b].includes(E.yo)) cron=`<div class="contar">✍️ Contar cómo fue</div>`;
   }
+  const po=textoPorraPartido(m); if(po) cron+=`<div class="sub" style="margin-top:4px;font-size:12.5px">${esc(po)}</div>`;
   return `<div class="partido ${pend?'pend':''}"${enHoja?'':` data-partido="${esc(m.id)}"`}>${eq(m.a,0)}${eq(m.b,1)}<div class="meta"><span>${fecha}</span>${dTxt}</div>${cron}${acc}</div>`;
 }
 
@@ -771,9 +796,9 @@ async function traerFotoP(m){
 document.addEventListener('click',ev=>{
   const c=ev.target.closest('[data-confirmar]'), r=ev.target.closest('[data-rechazar]');
   if(c){ const id=c.dataset.confirmar; c.disabled=true;
-    enviar({accion:'confirmar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='ok'; m.confirmado_por=E.yo;}, 'Hecho. Ese resultado ya es definitivo.'); }
+    enviar({accion:'confirmar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='ok'; m.confirmado_por=E.yo;}, 'Hecho. Ese resultado ya es definitivo.', true); }
   if(r){ const id=r.dataset.rechazar; r.disabled=true;
-    enviar({accion:'rechazar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='rechazado';}, 'Quitado del ranking. Que se vuelva a apuntar bien.'); }
+    enviar({accion:'rechazar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='rechazado';}, 'Quitado del ranking. Que se vuelva a apuntar bien.', true); }
 });
 
 /* ---- apuntar ---- */
@@ -894,13 +919,14 @@ function pintarProximos(){
 /** La porra de un próximo con parejas: abierta hasta la hora del partido. */
 function htmlPorra(p, pasado){
   const ap=porraDe(p.id), mia=ap.find(x=>x.quien===E.yo), con=k=>ap.filter(x=>mismaPareja(x.gana,p.parejas[k]));
-  const quienes=[0,1].map(k=>con(k).length?`Con ${esc(listaNombres(p.parejas[k]))}: ${esc(listaNombres(con(k).map(x=>x.quien)))}`:'').filter(Boolean).join(' · ');
-  if(pasado) return `<div class="porra"><div class="sub">🔮 Porra cerrada${ap.length?': '+quienes:'. Nadie apostó.'}</div></div>`;
+  // quién ha apostado a quién (David, 03-12-2026): una línea por pareja, con los nombres
+  const quienes=ap.length ? [0,1].map(k=>`<div class="apuestas"><b>${esc(listaNombres(p.parejas[k]))}:</b> ${con(k).length?esc(listaNombres(con(k).map(x=>x.quien))):'<span class="sub">nadie</span>'}</div>`).join('') : '';
+  if(pasado) return `<div class="porra"><div class="sub">🔮 <b>Porra cerrada</b>${ap.length?` · ${ap.length} apuesta${ap.length>1?'s':''}`:'. Nadie apostó.'}</div>${quienes}</div>`;
   const bot=k=>{ const mio=mia && mismaPareja(mia.gana,p.parejas[k]);
     return E.yo ? `<button class="btn ${mio?'':'sec'} peq" data-porra="${esc(p.id)}" data-k="${k}">${mio?'✔ ':''}${esc(listaNombres(p.parejas[k]))} · ${con(k).length}</button>`
                 : `<span class="sub">${esc(listaNombres(p.parejas[k]))}: ${con(k).length}</span>`; };
   return `<div class="porra"><div class="sub">🔮 <b>Porra: ¿quién gana?</b> ${mia?'Puedes cambiarla hasta que empiece.':'Toca la pareja que crees que gana.'}</div>
-    <div class="acciones">${bot(0)}${bot(1)}</div>${quienes?`<div class="sub" style="margin-top:4px;font-size:12px">${quienes}</div>`:''}</div>`;
+    <div class="acciones">${bot(0)}${bot(1)}</div>${quienes?`<div class="sub" style="margin-top:6px">Quién ha apostado a quién:</div>${quienes}`:''}</div>`;
 }
 /** Elegir las parejas de un partido de cuatro: las tres formas posibles, con la más igualada marcada si hay datos. */
 function abrirParejas(p){
@@ -914,12 +940,10 @@ function abrirParejas(p){
     ${nAp?`<p class="sub" style="margin:10px 0 0">Si las cambias, se borran las ${nAp} apuesta${nAp>1?'s':''} de la porra.</p>`:''}`;
   $('hojaP').classList.remove('oculto');
   $('hojaPCaja').querySelectorAll('[data-op]').forEach(b=>b.onclick=async()=>{
-    const o=op[+b.dataset.op]; if(es(o,p.parejas)){ cerrarPartido(); return; }
-    b.disabled=true;
+    const o=op[+b.dataset.op]; cerrarPartido(); if(es(o,p.parejas)) return;
     const ok=await enviar({accion:'parejasProximo',id:p.id,a:o[0],b:o[1],por:E.yo},
       ()=>{ p.parejas=[o[0].slice(),o[1].slice()]; E.porra=(E.porra||[]).filter(x=>x.prox!==p.id); },
-      'Parejas puestas. ¡Ya se puede hacer la porra!');
-    if(ok) cerrarPartido(); else b.disabled=false;
+      'Parejas puestas. ¡Ya se puede hacer la porra!', true);
   });
 }
 function htmlQuedada(p, ahora){
@@ -944,12 +968,12 @@ document.addEventListener('click',ev=>{
   b.disabled=true;
   if(d.porra){ const k=+d.k, gana=p.parejas[k].slice();
     enviar({accion:'apostar',id,gana:k?'b':'a',por:E.yo}, ()=>{ E.porra=(E.porra||[]).filter(x=>!(x.prox===id && x.quien===E.yo)).concat([{prox:id,quien:E.yo,gana}]); },
-      `🔮 Apostado: ganan ${listaNombres(gana)}.`); return; }
-  if(d.retoSi){ enviar({accion:'responderReto',id,acepta:true,por:E.yo}, ()=>{ p.reto='aceptado'; }, 'Reto aceptado 🔥 Avisad al grupo para que hagan la porra.'); return; }
-  if(d.retoNo){ enviar({accion:'responderReto',id,acepta:false,por:E.yo}, ()=>{ E.proximos=E.proximos.filter(x=>x.id!==id); }, 'Reto rechazado.'); return; }
-  if(d.proxEntra) enviar({accion:'apuntarseProximo',id,por:E.yo}, ()=>{ p.jugadores.push(E.yo); }, '¡Apuntado!');
-  else if(d.proxSale) enviar({accion:'salirseProximo',id,por:E.yo}, ()=>{ p.jugadores=p.jugadores.filter(x=>x!==E.yo); if(p.parejas){ p.parejas=null; E.porra=(E.porra||[]).filter(x=>x.prox!==id); } }, 'Te has salido. Avisa en el grupo para que alguien coja tu sitio.');
-  else if(d.proxBorra) enviar({accion:'borrarProximo',id,por:E.yo}, ()=>{ E.proximos=E.proximos.filter(x=>x.id!==id); }, 'Partido borrado.');
+      `🔮 Apostado: ganan ${listaNombres(gana)}.`, true); return; }
+  if(d.retoSi){ enviar({accion:'responderReto',id,acepta:true,por:E.yo}, ()=>{ p.reto='aceptado'; }, 'Reto aceptado 🔥 Avisad al grupo para que hagan la porra.', true); return; }
+  if(d.retoNo){ enviar({accion:'responderReto',id,acepta:false,por:E.yo}, ()=>{ E.proximos=E.proximos.filter(x=>x.id!==id); }, 'Reto rechazado.', true); return; }
+  if(d.proxEntra) enviar({accion:'apuntarseProximo',id,por:E.yo}, ()=>{ p.jugadores.push(E.yo); }, '¡Apuntado!', true);
+  else if(d.proxSale) enviar({accion:'salirseProximo',id,por:E.yo}, ()=>{ p.jugadores=p.jugadores.filter(x=>x!==E.yo); if(p.parejas){ p.parejas=null; E.porra=(E.porra||[]).filter(x=>x.prox!==id); } }, 'Te has salido. Avisa en el grupo para que alguien coja tu sitio.', true);
+  else if(d.proxBorra) enviar({accion:'borrarProximo',id,por:E.yo}, ()=>{ E.proximos=E.proximos.filter(x=>x.id!==id); }, 'Partido borrado.', true);
 });
 /** Un archivo .ics con el partido: el móvil lo ofrece para su calendario. Hora de aquí, 90 minutos. */
 function alCalendario(p){
