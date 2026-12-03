@@ -269,6 +269,7 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
         <div class="pique"><div class="ico">🤝</div><div class="tx"><b>El más social</b><span>Para quien juega con más compañeros distintos en el mes (al menos 3).</span></div></div>
         <div class="pique"><div class="ico">👑</div><div class="tx"><b>Líder</b><span>Al primero de la clasificación cuando se cierra la temporada.</span></div></div>
       </div>
+      <div class="card"><h2>🏆 Torneos y americanos</h2><p class="sub" style="margin:-4px 0 8px">Los campeones de cada torneo y el podio de cada americano, desde el 03-12-2026.</p><div id="vitrinaTorneos"></div></div>
       <div id="vitrinaHist"></div>
     </section>
 
@@ -470,7 +471,7 @@ async function api(cuerpo, intento=0){
 }
 function aplicar(j){
   E.partidos=j.partidos||[]; E.jugadores=j.jugadores||[]; E.cfg=j.cfg||{}; E.proximos=(j.proximos||[]).map(p=>Object.assign({},p,{sitio:String(p.sitio||'').trim(), titulo:String(p.titulo||'').trim()}));
-  E.porra=j.porra||[]; E.proxJugados=j.proxJugados||{}; E.actualizado=Date.now();
+  E.porra=j.porra||[]; E.proxJugados=j.proxJugados||{}; E.torneos=j.torneos||[]; E.actualizado=Date.now();
   ponerJugadores(E.jugadores); ponerCfg(E.cfg); guardar();
 }
 let cargando=false;
@@ -1384,7 +1385,7 @@ function pintarJuego(){
     <table class="clas"><tr><th>#</th><th>Jugador</th><th>PJ</th><th style="text-align:right">Puntos</th></tr>
     ${clas.map((p,i)=>`<tr><td>${i+1}</td><td>${i===0&&jugados?'👑 ':''}${esc(nom(p))}</td><td>${pj[p]}</td><td class="r">${pts[p]}</td></tr>`).join('')}</table>
     <div class="acciones" style="margin-top:12px">
-      <button class="btn" id="amEnviar" ${A.enviado||!jugados?'disabled':''}>${A.enviado?'✔ Ya está en el ranking':`Pasar ${jugados} partidos al ranking`}</button>
+      <button class="btn" id="amEnviar" ${A.enviado||!conRes?'disabled':''}>${A.enviado?'✔ Guardado en el ranking y la vitrina':jugados?`Pasar ${jugados} partidos al ranking y guardar el podio`:'Guardar el podio en la vitrina'}</button>
       <button class="btn sec" id="amBorrar">${A.enviado?'Nuevo americano':'Descartar'}</button>
     </div>
     <p class="sub" style="margin:8px 0 0">${conRes}/${todos.length} partidos con resultado. Cuentan sin confirmar porque estabais todos delante.${conInv?` Los ${conInv} con invitados no pasan al ranking.`:''}</p>
@@ -1398,10 +1399,11 @@ $('amJuego').addEventListener('click',async ev=>{
   if(ev.target.id==='amSiguiente'){ const A=E.americano; A.rondas.push(rondaMexicano(A)); guardar(); pintarJuego(); return; }
   if(ev.target.id==='amEnviar'){ const A=E.americano; ev.target.disabled=true;
     const todosPs=A.rondas.flatMap(r=>r.partidos).filter(m=>m.pa!=null), ps=todosPs.filter(m=>![...m.a,...m.b].some(esInvitado));
-    if(!ps.length){ A.enviado=true; guardar(); pintarAmericano(); toast('Todos los partidos tenían invitados: no hay nada que pasar al ranking.'); return; }
-    const ok=await enviar({accion:'americano',idAmericano:A.id,total:A.total,partidos:ps.map(m=>({a:m.a,b:m.b,pa:m.pa})),por:E.yo},
-      ()=>{ const base=Date.now(); ps.forEach((m,i)=>E.partidos.push({id:A.id+'_'+i,fecha:new Date(base-3600000+i*60000).toISOString(),a:m.a,b:m.b,pts:[m.pa,A.total-m.pa],estado:'ok',por:E.yo,origen:'americano'})); },
-      'Hecho. Mira cómo se ha movido el ranking.');
+    const resumen=resumenAmericano(A); // el podio queda en la vitrina aunque los partidos tengan invitados
+    const ok=await enviar({accion:'americano',idAmericano:A.id,total:A.total,partidos:ps.map(m=>({a:m.a,b:m.b,pa:m.pa})),resumen,por:E.yo},
+      ()=>{ const base=Date.now(); ps.forEach((m,i)=>E.partidos.push({id:A.id+'_'+i,fecha:new Date(base-3600000+i*60000).toISOString(),a:m.a,b:m.b,pts:[m.pa,A.total-m.pa],estado:'ok',por:E.yo,origen:'americano'}));
+            (E.torneos=E.torneos||[]).push({id:A.id,fecha:new Date().toISOString(),tipo:'americano',datos:resumen,por:E.yo}); },
+      ps.length ? 'Hecho: al ranking y el podio a la vitrina.' : 'Podio guardado en la vitrina. Sus partidos tenían invitados y no cuentan para el ranking.');
     if(ok){ A.enviado=true; guardar(); pintarAmericano(); } else ev.target.disabled=false;
   }
   if(ev.target.id==='amBorrar'){ const A=E.americano;
@@ -1639,9 +1641,9 @@ function pintarTorneo(){
   const conInvT=m=>[...T.parejas[m.a],...T.parejas[m.b]].some(esInvitado);
   const jugados=todosPartidos(T).filter(m=>hecho(m)&&!conInvT(m)).length, conInv=todosPartidos(T).filter(m=>hecho(m)&&conInvT(m)).length;
   h+=`<div class="card"><div class="acciones" style="margin-top:0">
-      <button class="btn" id="toEnviar" ${T.enviado||T.fase!=='fin'?'disabled':''}>${T.enviado?'✔ Ya está en el ranking':`Pasar ${jugados} partidos al ranking`}</button>
+      <button class="btn" id="toEnviar" ${T.enviado||T.fase!=='fin'?'disabled':''}>${T.enviado?'✔ Guardado en el ranking y la vitrina':jugados?`Pasar ${jugados} partidos al ranking y guardar el torneo`:'Guardar el torneo en la vitrina'}</button>
       <button class="btn sec" id="toBorrar">${T.enviado?'Nuevo torneo':'Descartar'}</button></div>
-    <p class="sub" style="margin:8px 0 0">${T.fase==='fin'?'Cuentan sin confirmar porque estabais todos delante.':'Se pasa al ranking cuando se juegue la final.'}${conInv?` Los ${conInv} partidos con invitados no pasan al ranking.`:''}</p></div>`;
+    <p class="sub" style="margin:8px 0 0">${T.fase==='fin'?'Cuentan sin confirmar porque estabais todos delante. Los campeones quedan en la vitrina para siempre.':'Se pasa al ranking cuando se juegue la final.'}${conInv?` Los ${conInv} partidos con invitados no pasan al ranking.`:''}</p></div>`;
   $('toJuego').innerHTML=h;
 }
 const cambiaPlan=()=>{ const pl=E.toPlan;
@@ -1671,15 +1673,59 @@ $('toJuego').addEventListener('click',async ev=>{
     T.fase='cuadro'; guardar(); pintarTorneo(); }
   if(ev.target.id==='toEnviar'){ ev.target.disabled=true;
     const ms=todosPartidos(T).filter(hecho).map(m=>({a:T.parejas[m.a],b:T.parejas[m.b],ga:m.ga,gb:m.gb})).filter(m=>![...m.a,...m.b].some(esInvitado));
-    if(!ms.length){ T.enviado=true; guardar(); pintarTorneo(); toast('Todos los partidos tenían invitados: no hay nada que pasar al ranking.'); return; }
-    const ok=await enviar({accion:'torneo',idTorneo:T.id,partidos:ms,por:E.yo},
-      ()=>{ const base=Date.now(); ms.forEach((m,i)=>E.partidos.push({id:T.id+'_'+i,fecha:new Date(base-3600000+i*60000).toISOString(),a:m.a,b:m.b,sets:[[m.ga,m.gb]],estado:'ok',por:E.yo,origen:'torneo'})); },
-      '¡Torneo al ranking! Mira cómo se ha movido.');
+    const resumen=resumenTorneo(T); // aunque todos los partidos tengan invitados, el torneo queda en la vitrina
+    const ok=await enviar({accion:'torneo',idTorneo:T.id,partidos:ms,resumen,por:E.yo},
+      ()=>{ const base=Date.now(); ms.forEach((m,i)=>E.partidos.push({id:T.id+'_'+i,fecha:new Date(base-3600000+i*60000).toISOString(),a:m.a,b:m.b,sets:[[m.ga,m.gb]],estado:'ok',por:E.yo,origen:'torneo'}));
+            (E.torneos=E.torneos||[]).push({id:T.id,fecha:new Date().toISOString(),tipo:'torneo',datos:resumen,por:E.yo}); },
+      ms.length ? '¡Torneo al ranking y a la vitrina! Mira cómo se ha movido.' : 'Torneo guardado en la vitrina. Sus partidos tenían invitados y no cuentan para el ranking.');
     if(ok){ T.enviado=true; guardar(); pintarTorneo(); } else ev.target.disabled=false; }
   if(ev.target.id==='toBorrar'){
     if(!T.enviado && !toPideBorrar){ toPideBorrar=true; ev.target.textContent='¿Seguro? Toca otra vez'; setTimeout(()=>{toPideBorrar=false; if(ev.target.isConnected) ev.target.textContent='Descartar';},3000); return; }
     toPideBorrar=false; E.torneo=null; guardar(); pintarTorneo(); }
 });
+
+/* ---- ficha de cada torneo y americano (03-12-2026): queda en la hoja quién ganó ---- */
+const personaDe = id => esInvitado(id) ? {n:nom(id)} : {id, n:nom(id)};
+const nombreDe = x => (x && x.id && NOMBRE[x.id]) ? NOMBRE[x.id] : ((x && x.n) || '¿?');
+const nombresDe = l => { const n=(l||[]).map(nombreDe); return n.length<2 ? (n[0]||'') : n.slice(0,-1).join(', ')+' y '+n[n.length-1]; };
+const esDe = (l,p) => (l||[]).some(x=>x && x.id===p);
+const historialTorneos = () => (E.torneos||[]).filter(x=>x && x.datos).slice().sort((x,y)=>t(y.fecha)-t(x.fecha));
+function resumenTorneo(T){
+  const f=T.cuadro[T.cuadro.length-1][0], w=ganaM(f), l = w===f.a ? f.b : f.a;
+  const cf=T.conso&&T.conso.length ? T.conso[T.conso.length-1] : null;
+  const r={campeones:T.parejas[w].map(personaDe), sub:T.parejas[l].map(personaDe), parejas:T.parejas.length, final: w===f.a ? f.ga+'-'+f.gb : f.gb+'-'+f.ga};
+  if(cf && cf.length===1 && hecho(cf[0])) r.conso=T.parejas[ganaM(cf[0])].map(personaDe);
+  return r;
+}
+function resumenAmericano(A){
+  const pts={}; A.jug.forEach(p=>pts[p]=0);
+  A.rondas.flatMap(r=>r.partidos).forEach(m=>{ if(m.pa==null) return; m.a.forEach(p=>pts[p]+=m.pa); m.b.forEach(p=>pts[p]+=A.total-m.pa); });
+  const podio=[...A.jug].sort((x,y)=>pts[y]-pts[x]).slice(0,3).map(p=>Object.assign(personaDe(p),{pts:pts[p]}));
+  return {podio, jugadores:A.jug.length, total:A.total, formato:A.formato==='mexicano'?'mexicano':'americano'};
+}
+/** Títulos de un jugador en torneos y americanos, para su ficha y la vitrina. */
+function titulosDe(p){
+  const out=[];
+  historialTorneos().forEach(x=>{ const d=x.datos, f=fechaCorta(t(x.fecha));
+    if(x.tipo==='torneo'){
+      if(esDe(d.campeones,p)) out.push({ico:'🏆', txt:`Campeón del torneo · ${f}`, gana:true});
+      else if(esDe(d.sub,p)) out.push({ico:'🥈', txt:`Subcampeón del torneo · ${f}`});
+      if(esDe(d.conso,p)) out.push({ico:'🎖️', txt:`Ganó la consolación · ${f}`});
+    } else {
+      const i=(d.podio||[]).findIndex(z=>z && z.id===p), que=d.formato==='mexicano'?'mexicano':'americano';
+      if(i===0) out.push({ico:'🎾', txt:`Ganó el ${que} · ${f}`, gana:true});
+      else if(i>0) out.push({ico:i===1?'🥈':'🥉', txt:`${i+1}.º en el ${que} · ${f}`});
+    } });
+  return out;
+}
+function htmlTorneos(){
+  return historialTorneos().map(x=>{ const d=x.datos, f=new Date(x.fecha).toLocaleDateString('es-ES',{weekday:'short',day:'numeric',month:'short'});
+    if(x.tipo==='torneo') return `<div class="pique"><div class="ico">🏆</div><div class="tx"><b>Torneo del ${esc(f)} · ${d.parejas||'?'} parejas</b>
+      <span>🥇 ${esc(nombresDe(d.campeones))}${d.final?` (final ${esc(d.final)})`:''}</span>${d.sub?`<span style="display:block">🥈 ${esc(nombresDe(d.sub))}</span>`:''}${d.conso?`<span style="display:block">🎖️ Consolación: ${esc(nombresDe(d.conso))}</span>`:''}</div></div>`;
+    const med=['🥇','🥈','🥉'];
+    return `<div class="pique"><div class="ico">🎾</div><div class="tx"><b>${d.formato==='mexicano'?'Mexicano':'Americano'} del ${esc(f)} · ${d.jugadores||'?'} jugadores</b>
+      <span>${(d.podio||[]).map((z,i)=>`${med[i]} ${esc(nombreDe(z))} (${z.pts} pts)`).join(' · ')}</span></div></div>`; }).join('');
+}
 
 /* ---- foto de portada (se guarda en el Drive de David; se pide con el código) ---- */
 const CLAVE_FOTO = CLAVE+'-portada';
@@ -1806,6 +1852,7 @@ function logrosDe(p){
     {ico:'✍️',tit:'Cronista',desc:'Escribir 3 crónicas de partidos',ok:cron>=3},
     {ico:'📆',tit:'Fijo',desc:'Jugar 4 semanas seguidas',ok:sem>=4},
     {ico:'🔮',tit:'Adivino',desc:'Acertar 3 porras',ok:aciertos>=3},
+    {ico:'🏆',tit:'Campeón',desc:'Ganar un torneo o un americano',ok:titulosDe(p).some(x=>x.gana)},
   ];
 }
 function pintarFicha(){
@@ -1840,7 +1887,8 @@ function pintarFicha(){
     const pts=serie.map((v,i)=>`${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' '), u=serie.length-1;
     evol=`<svg class="evol" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolución de los puntos: de 1000 a ${serie[u]}"><line x1="8" x2="${W-8}" y1="${y(1000).toFixed(1)}" y2="${y(1000).toFixed(1)}" stroke="var(--linea)" stroke-dasharray="3 3"/><polyline points="${pts}" fill="none" stroke="var(--verde2)" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${x(u).toFixed(1)}" cy="${y(serie[u]).toFixed(1)}" r="4" fill="var(--verde)"/></svg>
       <p class="sub" style="margin:2px 0 0;text-align:center">Empezó en 1000 · ahora ${serie[u]} · máximo ${Math.max(...serie)}</p>`; }
-  const trofeos=historialPremios().flatMap(h=>h.premios.filter(x=>x.quien.includes(p)).map(x=>`<div class="sub" style="font-size:14px;margin:3px 0">${x.ico} ${esc(x.tit)} · ${esc(h.nombre)}</div>`)).join('');
+  const trofeos=titulosDe(p).map(x=>`<div class="sub" style="font-size:14px;margin:3px 0">${x.ico} ${esc(x.txt)}</div>`).join('')
+    + historialPremios().flatMap(h=>h.premios.filter(x=>x.quien.includes(p)).map(x=>`<div class="sub" style="font-size:14px;margin:3px 0">${x.ico} ${esc(x.tit)} · ${esc(h.nombre)}</div>`)).join('');
   const ult=E.partidos.filter(m=>m.estado==='ok' && enTemporada(m) && [...m.a,...m.b].includes(p)).sort((x,y)=>t(y.fecha)-t(x.fecha)).slice(0,5).map(m=>htmlPartido(m,delta[m.id])).join('');
   const L=logrosDe(p), conseguidos=L.filter(x=>x.ok).length;
   const htmlLogros=L.map(x=>`<div class="logro ${x.ok?'':'no'}"><div class="ico">${x.ico}</div><div><b>${esc(x.tit)}</b><span>${esc(x.desc)}</span></div></div>`).join('');
@@ -1866,7 +1914,7 @@ function pintarFicha(){
     </div>${emp?`<p class="sub" style="margin:8px 0 0">${emp} empate${emp>1?'s':''} o sin terminar.</p>`:''}${evol}</div>
     ${duelo}
     ${piques?`<div class="card"><h2>🔥 Piques</h2>${piques}</div>`:''}
-    <div class="card"><h2>🏆 Trofeos</h2>${trofeos||'<p class="sub">Todavía ninguno. Se reparten cada mes.</p>'}</div>
+    <div class="card"><h2>🏆 Trofeos y títulos</h2>${trofeos||'<p class="sub">Todavía ninguno. Los premios se reparten cada mes y los títulos salen de los torneos y americanos.</p>'}</div>
     <div class="card"><h2>🏅 Logros · ${conseguidos} de ${L.length}</h2>${htmlLogros}</div>
     <div class="card"><h2>📋 Últimos partidos</h2>${ult||'<p class="sub">Todavía no ha jugado.</p>'}</div>`;
   if(soy){
@@ -1891,6 +1939,8 @@ const htmlPremios = ps => ps.map(x=>`<div class="pique"><div class="ico">${x.ico
 function pintarVitrina(){
   const hist=historialPremios(), cuenta={};
   hist.forEach(h=>h.premios.forEach(x=>x.quien.forEach(p=>{ (cuenta[p]=cuenta[p]||[]).push(x.ico); })));
+  JUGADORES.forEach(j=>titulosDe(j.id).filter(x=>x.gana).forEach(x=>(cuenta[j.id]=cuenta[j.id]||[]).push(x.ico)));
+  $('vitrinaTorneos').innerHTML = htmlTorneos() || '<p class="sub">Todavía no hay ninguno. Al acabar un torneo o un americano, quien lo lleva le da a «Guardar» y quedan aquí los campeones.</p>';
   const filas=Object.entries(cuenta).sort((a,b)=>b[1].length-a[1].length);
   $('vitrinaJug').innerHTML = filas.length ? filas.map(([p,icos])=>`<div class="fila ${p===E.yo?'soy':''}"><div class="nom">${esc(nom(p))}<small>${icos.length} trofeo${icos.length>1?'s':''}</small></div><div style="font-size:20px;letter-spacing:2px;text-align:right">${icos.join('')}</div></div>`).join('')
     : '<p class="sub">Aún no hay trofeos. Los de cada mes se reparten al cerrarse, el último día por la noche.</p>';
