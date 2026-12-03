@@ -262,6 +262,7 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
       <div class="card">
         <h2>➕ Apuntar partido</h2>
         <p class="sub" style="margin:-4px 0 10px">Toca los cuatro: los dos primeros son tu pareja y los dos siguientes, los rivales.</p>
+        <p class="sub oculto" id="apDeProx" style="margin:-2px 0 10px;color:var(--verde);font-weight:700"></p>
         <div class="chips" id="apChips"></div>
         <div class="parejas">
           <div class="pareja a" id="parA">—</div><div class="vs">vs</div><div class="pareja b" id="parB">—</div>
@@ -430,7 +431,7 @@ async function api(cuerpo){
   return j;
 }
 function aplicar(j){
-  E.partidos=j.partidos||[]; E.jugadores=j.jugadores||[]; E.cfg=j.cfg||{}; E.proximos=j.proximos||[]; E.actualizado=Date.now();
+  E.partidos=j.partidos||[]; E.jugadores=j.jugadores||[]; E.cfg=j.cfg||{}; E.proximos=(j.proximos||[]).map(p=>Object.assign({},p,{sitio:String(p.sitio||'').trim()})); E.actualizado=Date.now();
   ponerJugadores(E.jugadores); ponerCfg(E.cfg); guardar();
 }
 let cargando=false;
@@ -717,6 +718,9 @@ document.addEventListener('click',ev=>{
 /* ---- apuntar ---- */
 let sel=[], sets=[[0,0],[0,0],[0,0]], inac=false;
 function pintarApuntar(){
+  const px=apProximo && (E.proximos||[]).find(x=>x.id===apProximo);
+  $('apDeProx').classList.toggle('oculto',!px);
+  if(px) $('apDeProx').textContent='📅 Partido '+(esHoy(px.cuando)?'de hoy':'del '+new Date(px.cuando).toLocaleDateString('es-ES',{weekday:'long',day:'numeric'}))+' a las '+new Date(px.cuando).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})+(px.sitio?' en '+px.sitio:'');
   if(!sel.length && E.yo) sel=[E.yo];
   $('apChips').innerHTML = activos().map(j=>{const i=sel.indexOf(j.id); const c=i<0?'':(i<2?'a':'b');
     return `<button class="chip ${c}" data-toca="${esc(j.id)}">${esc(j.n)}${j.id===E.yo?'<span class="tag">(tú)</span>':''}</button>`}).join('');
@@ -767,6 +771,7 @@ let apImagen=null;
 /* ---- próximos partidos (03-12-2026): «el sábado jugamos tal y tal» ---- */
 let apProximo=null;
 const fechaProx = c => { const d=new Date(c); return d.toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'short'})+' · '+d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}); };
+const esHoy = c => new Date(c).toDateString()===new Date().toDateString();
 const urlApp = () => location.href.split('#')[0].split('?')[0];
 function textoAvisoProx(p){
   const d=new Date(p.cuando), dia=d.toLocaleDateString('es-ES',{weekday:'long',day:'numeric'}), hora=d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
@@ -788,7 +793,8 @@ function pintarProximos(){
     if(E.yo && E.yo===p.por) acc+=`<button class="btn sec peq" data-prox-borra="${esc(p.id)}">Borrar</button>`;
     return `<div class="prox ${f===0?'lleno':''}"><div class="cuando">${esc(fechaProx(p.cuando))}${p.sitio?' · '+esc(p.sitio):''}</div>
       <div class="quien">${p.jugadores.map(x=>esc(nom(x))).join(', ')||'—'} ${f? `<span class="falta">· ${f===1?'falta uno':'faltan '+f}</span>` : '<span class="sub">· completo ✅</span>'}</div>
-      ${pasado && f===0 ? '<div class="sub" style="margin-top:3px">¿Cómo quedó?</div>':''}
+      ${pasado && f===0 ? '<div class="sub" style="margin-top:3px">¿Cómo quedó?</div>'
+        : !pasado ? `<div class="sub" style="margin-top:3px">A partir de las ${new Date(p.cuando).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}${esHoy(p.cuando)?'':' de ese día'} podrás apuntar aquí el resultado, la crónica y la foto.</div>` : ''}
       ${acc?`<div class="acciones">${acc}</div>`:''}</div>`; }).join('')+'</div>';
   $('proxCard').innerHTML=h;
   if($('btnOrganizar')) $('btnOrganizar').onclick=abrirOrganizar;
