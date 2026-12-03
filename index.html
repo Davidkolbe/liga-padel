@@ -62,6 +62,15 @@ nav button.apuntar .i{background:var(--verde);color:var(--bola);width:44px;heigh
 .mov{width:38px;text-align:right;font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums}
 .sube{color:var(--verde2)}.baja{color:var(--rojo)}.igual{color:#b8c2bd}
 .fila.soy{background:var(--verde-claro);border-radius:10px;padding-left:6px;padding-right:6px}
+.fila[data-ficha]{cursor:pointer}
+.ava{border-radius:50%;object-fit:cover;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:700;flex:none}
+.ficha-cab{display:flex;gap:14px;align-items:center}
+.ficha-cab h2{font:800 28px/1.05 var(--marcador)!important;margin:0!important;color:var(--tinta)!important}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.stat{background:var(--verde-claro);border-radius:12px;padding:9px 6px;text-align:center;min-width:0}
+.stat b{display:block;font:800 24px/1 var(--marcador);color:var(--verde)}
+.stat span{font-size:11px;color:var(--gris)}
+.evol{width:100%;height:auto;display:block}
 .racha{font-size:11px;padding:1px 6px;border-radius:99px;margin-left:4px;font-weight:700;vertical-align:1px}
 .racha.w{background:#ffe9c7;color:#a35400}.racha.l{background:#e8eef3;color:#4a6274}
 .premios{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -203,6 +212,8 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
       </div>
     </section>
 
+    <section id="v-ficha" class="oculto"><div id="fichaCont"></div></section>
+
     <section id="v-vitrina" class="oculto">
       <div class="card">
         <h2>🏆 Vitrina</h2>
@@ -230,8 +241,10 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
           <div class="pareja a" id="parA">—</div><div class="vs">vs</div><div class="pareja b" id="parB">—</div>
         </div>
         <div class="sets" id="sets"></div>
-        <button class="btn full" id="btnGuardar" style="margin-top:14px">Guardar partido</button>
-        <p class="sub" style="margin:8px 0 0;text-align:center">Cuenta al momento. La otra pareja tiene 48 horas para decir «No fue así».</p>
+        <button class="chip" id="btnInacabado" type="button" style="margin-top:12px">⏸️ No se terminó</button>
+        <p class="sub" id="apAviso" style="margin:8px 0 0"></p>
+        <button class="btn full" id="btnGuardar" style="margin-top:12px">Guardar partido</button>
+        <p class="sub" style="margin:8px 0 0;text-align:center">Cuenta al momento. La otra pareja tiene 24 horas para decir «No fue así».</p>
       </div>
     </section>
 
@@ -419,7 +432,7 @@ function ganador(m){
   let a=0,b=0; (m.sets||[]).forEach(s=>{ if(s[0]>s[1])a++; else if(s[1]>s[0])b++; });
   if(a!==b) return a>b?0:1; const g=juegos(m); return g[0]>=g[1]?0:1;
 }
-const empate = m => !!m.pts && m.pts[0]===m.pts[1];
+const empate = m => (!!m.pts && m.pts[0]===m.pts[1]) || !!m.inacabado; // un partido sin terminar cuenta como empate
 function marcador(m){ return m.pts ? `${m.pts[0]}-${m.pts[1]} pts` : (m.sets||[]).map(s=>s[0]+'-'+s[1]).join(' '); }
 function calcular(hasta=Infinity){
   const R={}; JUGADORES.forEach(j=>R[j.id]=1000);
@@ -431,7 +444,7 @@ function calcular(hasta=Infinity){
     const ea=1/(1+Math.pow(10,(rb-ra)/400)); esp[m.id]=ea;
     const g=juegos(m); let dif=Math.abs(g[0]-g[1]); if(m.pts) dif=dif/3;
     const sa = empate(m) ? .5 : (ganador(m)===0?1:0);
-    const d=Math.round(32*(1+Math.min(dif,8)/16)*(sa-ea));
+    const d = m.inacabado ? 0 : Math.round(32*(1+Math.min(dif,8)/16)*(sa-ea)); // sin terminar: ni sube ni baja nadie
     m.a.forEach(p=>R[p]+=d); m.b.forEach(p=>R[p]-=d); delta[m.id]=d;
   }
   return {R,ms,delta,esp};
@@ -458,7 +471,7 @@ function premiosDe(desde, hasta, tipos=['planta','mata','constancia']){ // por d
   ms.forEach(m=>{ const ea=todo.esp[m.id];
     [[m.a,true],[m.b,false]].forEach(([eq,enA])=>{ const e=enA?ea:1-ea, c=cuotaJuegos(m,enA);
       eq.forEach((p,i)=>{ pj[p]=(pj[p]||0)+1; (comp[p]=comp[p]||new Set()).add(eq[1-i]);
-        if(e<.45) planta[p]=(planta[p]||0)+(c-e); }); }); // solo cuenta cuando su pareja partía por debajo
+        if(e<.45 && !m.inacabado) planta[p]=(planta[p]||0)+(c-e); }); }); // solo cuenta cuando su pareja partía por debajo
     if(!empate(m)){ const w=ganador(m), ew = w===0?ea:1-ea;
       if(ew<=.40 && (!mata || ew<mata.e)) mata={m, e:ew, eq:w===0?m.a:m.b, riv:w===0?m.b:m.a}; }
   });
@@ -507,8 +520,8 @@ function estadisticas(ms){
 }
 function cara(m,p){ const enA=m.a.includes(p), w=ganador(m); return {comp:(enA?m.a:m.b).find(x=>x!==p), riv:enA?m.b:m.a, gana:enA?w===0:w===1}; }
 /** Mismo criterio que la hoja: confirma alguien de la otra pareja de quien lo apuntó. */
-const PLAZO_RECLAMAR=48*3600*1000;
-/** Recién apuntado: ya cuenta, pero la otra pareja tiene 48 h para decir «No fue así». */
+const PLAZO_RECLAMAR=24*3600*1000; // David, 03-12-2026: 24 h para rectificar
+/** Recién apuntado: ya cuenta, pero la otra pareja tiene 24 h para decir «No fue así». */
 const esProvisional = m => m.estado==='ok' && (m.origen||'partido')==='partido' && !m.confirmado_por && Date.now()-t(m.creado||m.fecha) < PLAZO_RECLAMAR;
 function puedeResolver(m,quien){
   const cuatro=[...m.a,...m.b];
@@ -542,12 +555,12 @@ function pintarRanking(){
   const antes=calcular(hace7); const ordAntes=orden(antes.R,antes.ms);
   const S=estadisticas(ms);
   $('ranking').innerHTML = ord.map((p,i)=>{
-    const s=S[p]; if(!s||!s.pj) return `<div class="fila ${p===E.yo?'soy':''}"><div class="pos">–</div><div class="nom">${esc(nom(p))}<small>todavía sin partidos</small></div><div class="elo" style="color:var(--gris)">${R[p]??1000}</div><div class="mov"></div></div>`;
+    const s=S[p]; if(!s||!s.pj) return `<div class="fila ${p===E.yo?'soy':''}" data-ficha="${esc(p)}"><div class="pos">–</div>${avatar(p)}<div class="nom">${esc(nom(p))}<small>todavía sin partidos</small></div><div class="elo" style="color:var(--gris)">${R[p]??1000}</div><div class="mov"></div></div>`;
     const ia=ordAntes.indexOf(p), mov = (antes.ms.length && ia>=0) ? ia-i : 0;
     const movTxt = mov>0?`<span class="sube">▲${mov}</span>`:mov<0?`<span class="baja">▼${-mov}</span>`:`<span class="igual">=</span>`;
     const racha = s.racha>=3?`<span class="racha w">🔥 ${s.racha}</span>`:s.racha<=-3?`<span class="racha l">🥶 ${-s.racha}</span>`:'';
-    return `<div class="fila ${p===E.yo?'soy':''}"><div class="pos ${i<3?'p'+(i+1):''}">${i+1}</div>
-      <div class="nom">${esc(nom(p))}${racha}<small>${s.pg}G · ${s.pj-s.pg}P</small></div>
+    return `<div class="fila ${p===E.yo?'soy':''}" data-ficha="${esc(p)}"><div class="pos ${i<3?'p'+(i+1):''}">${i+1}</div>
+      ${avatar(p)}<div class="nom">${esc(nom(p))}${racha}<small>${s.pg}G · ${s.pj-s.pg}P</small></div>
       <div class="elo">${R[p]}</div><div class="mov">${movTxt}</div></div>`;
   }).join('') || '<p class="sub">Todavía no hay jugadores.</p>';
 
@@ -559,10 +572,17 @@ function pintarRanking(){
 
   const pend=E.partidos.filter(m=>m.estado==='pend' || esProvisional(m)).sort((x,y)=>t(y.creado||y.fecha)-t(x.creado||x.fecha));
   $('pendientesCard').classList.toggle('oculto',!pend.length);
-  $('pendientesCard').innerHTML = pend.length? `<h2>⏳ Recién apuntados</h2><p class="sub" style="margin:-4px 0 8px">Ya cuentan. Si alguno no fue así, la otra pareja tiene 48 horas para quitarlo.</p>` + pend.map(m=>htmlPartido(m,null,true)).join('') : '';
+  $('pendientesCard').innerHTML = pend.length? `<h2>⏳ Recién apuntados</h2><p class="sub" style="margin:-4px 0 8px">Ya cuentan. Si alguno no fue así, la otra pareja tiene 24 horas para quitarlo.</p>` + pend.map(m=>htmlPartido(m,null,true)).join('') : '';
   $('ultimos').innerHTML = [...ms].reverse().slice(0,10).map(m=>htmlPartido(m,delta[m.id])).join('') || '<p class="sub">Todavía no hay partidos. Apunta el primero con el botón +.</p>';
 }
 
+/** Enlace de WhatsApp con el aviso ya escrito; quien lo apuntó elige a quién mandarlo (o al grupo). */
+function avisoWhatsApp(m){
+  const w=empate(m)?-1:ganador(m), A=listaNombres(m.a), B=listaNombres(m.b), mc=marcador(m).replace(/\s+/g,' ');
+  const que = m.inacabado ? `${A} contra ${B}, ${mc} (sin terminar)` : w===0 ? `${A} ganan a ${B}, ${mc}` : `${B} ganan a ${A}, ${mc.split(' ').map(s=>s.split('-').reverse().join('-')).join(' ')}`;
+  const txt=`He apuntado en la liga de pádel: ${que}. Si no fue así, tenéis 24 h para decirlo en la app 👉 ${location.origin}${location.pathname}`;
+  return 'https://wa.me/?text='+encodeURIComponent(txt);
+}
 function htmlPartido(m,d,pend){
   const w=empate(m)?-1:ganador(m); const fecha=new Date(m.fecha).toLocaleDateString('es-ES',{weekday:'short',day:'numeric',month:'short'});
   const sc = m.pts? [m.pts[0]+'',m.pts[1]+''] : [(m.sets||[]).map(s=>s[0]).join(' '), (m.sets||[]).map(s=>s[1]).join(' ')];
@@ -572,11 +592,11 @@ function htmlPartido(m,d,pend){
     const otros=[...m.a,...m.b].filter(p=>puedeResolver(m,p)).map(p=>esc(nom(p))).join(' o ');
     const prov=esProvisional(m), hasta=new Date(t(m.creado||m.fecha)+PLAZO_RECLAMAR).toLocaleString('es-ES',{weekday:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
     if(puedeResolver(m,E.yo)) acc=`<div class="acciones"><button class="btn peq" data-confirmar="${esc(m.id)}">✔ ${prov?'Está bien':'Confirmar'}</button><button class="btn sec peq" data-rechazar="${esc(m.id)}">No fue así</button></div>`;
-    else if(E.yo && E.yo===m.por) acc=`<div class="acciones"><button class="btn sec peq" data-rechazar="${esc(m.id)}">Retirar</button></div>`;
+    else if(E.yo && E.yo===m.por) acc=`<div class="acciones">${prov?`<a class="btn peq" href="${avisoWhatsApp(m)}" target="_blank" rel="noopener">📲 Avisar por WhatsApp</a>`:''}<button class="btn sec peq" data-rechazar="${esc(m.id)}">Retirar</button></div>`;
     acc+= prov ? `<div class="sub" style="margin-top:6px;font-size:12px">Lo apuntó ${esc(nom(m.por))}. Ya cuenta. ${otros||'La otra pareja'} puede${otros.includes(' o ')?'n':''} decir «No fue así» hasta el ${hasta}.</div>`
                : `<div class="sub" style="margin-top:6px;font-size:12px">Lo apuntó ${esc(nom(m.por))}. Lo confirma ${otros||'alguien de la otra pareja'}.</div>`;
   }
-  const dTxt = d!=null ? `<span>${d>=0?'+':'−'}${Math.abs(d)} pts${m.origen==='americano'?' · americano':m.origen==='torneo'?' · torneo':''}</span>` : '';
+  const dTxt = d!=null ? `<span>${d>=0?'+':'−'}${Math.abs(d)} pts${m.origen==='americano'?' · americano':m.origen==='torneo'?' · torneo':''}${m.inacabado?' · sin terminar':''}</span>` : (m.inacabado?'<span>sin terminar</span>':'');
   return `<div class="partido ${pend?'pend':''}">${eq(m.a,0)}${eq(m.b,1)}<div class="meta"><span>${fecha}</span>${dTxt}</div>${acc}</div>`;
 }
 document.addEventListener('click',ev=>{
@@ -588,7 +608,7 @@ document.addEventListener('click',ev=>{
 });
 
 /* ---- apuntar ---- */
-let sel=[], sets=[[0,0],[0,0],[0,0]];
+let sel=[], sets=[[0,0],[0,0],[0,0]], inac=false;
 function pintarApuntar(){
   if(!sel.length && E.yo) sel=[E.yo];
   $('apChips').innerHTML = activos().map(j=>{const i=sel.indexOf(j.id); const c=i<0?'':(i<2?'a':'b');
@@ -597,19 +617,26 @@ function pintarApuntar(){
   $('parB').innerHTML = sel.slice(2,4).map(p=>esc(nom(p))).join('<br>')||'—';
   $('sets').innerHTML = `<div></div><div class="cab" style="color:var(--verde)">Pareja 1</div><div class="cab" style="color:var(--azul)">Pareja 2</div>` +
     sets.map((s,i)=>`<label>Set ${i+1}${i===2?'<br><small>si hubo</small>':''}</label>`+[0,1].map(k=>`<div class="num ${k?'b':'a'}"><button data-set="${i},${k},-1" aria-label="menos">−</button><span>${s[k]}</span><button data-set="${i},${k},1" aria-label="más">+</button></div>`).join('')).join('');
-  $('btnGuardar').disabled = !(sel.length===4 && sets.some(s=>s[0]!==s[1]));
+  $('btnInacabado').className='chip'+(inac?' a':'');
+  const ga=sets.filter(s=>s[0]>s[1]).length, gb=sets.filter(s=>s[1]>s[0]).length, algo=sets.some(s=>s[0]+s[1]>0);
+  let aviso='', vale=false;
+  if(inac){ vale=algo; aviso = 'Cuenta como empate: nadie sube ni baja, pero el marcador queda apuntado. Pon cómo se quedó.'; }
+  else if(sets.some(s=>s[0]!==s[1])){ vale = ga!==gb; if(!vale) aviso='Vais empatados a sets. Si jugasteis el tercero, apúntalo; si no, marca «No se terminó».'; }
+  $('apAviso').textContent=aviso;
+  $('btnGuardar').disabled = !(sel.length===4 && vale);
 }
 $('apChips').addEventListener('click',ev=>{const b=ev.target.closest('[data-toca]'); if(!b) return; const id=b.dataset.toca;
   const i=sel.indexOf(id); if(i>=0) sel.splice(i,1); else if(sel.length<4) sel.push(id); pintarApuntar();});
 $('sets').addEventListener('click',ev=>{const b=ev.target.closest('[data-set]'); if(!b) return; const [i,k,d]=b.dataset.set.split(',').map(Number);
   sets[i][k]=Math.max(0,Math.min(7,sets[i][k]+d)); pintarApuntar();});
+$('btnInacabado').onclick=()=>{ inac=!inac; pintarApuntar(); };
 $('btnGuardar').onclick=async()=>{
-  const s=sets.filter(x=>x[0]!==x[1]).map(x=>[...x]); const a=sel.slice(0,2), b=sel.slice(2,4);
+  const s=(inac ? sets.filter(x=>x[0]+x[1]>0) : sets.filter(x=>x[0]!==x[1])).map(x=>[...x]); const a=sel.slice(0,2), b=sel.slice(2,4), sinTerminar=inac;
   $('btnGuardar').disabled=true;
-  const ok=await enviar({accion:'apuntar',a,b,sets:s,por:E.yo},
-    ()=>{ const ahora=new Date().toISOString(); E.partidos.push({id:'m'+Date.now(),fecha:ahora,creado:ahora,a,b,sets:s,estado:'ok',por:E.yo,origen:'partido',confirmado_por:''}); },
-    'Guardado y ya cuenta. La otra pareja tiene 48 h para decir si no fue así.');
-  if(ok){ sel=[]; sets=[[0,0],[0,0],[0,0]]; ver('ranking'); } else pintarApuntar();
+  const ok=await enviar({accion:'apuntar',a,b,sets:s,inacabado:sinTerminar,por:E.yo},
+    ()=>{ const ahora=new Date().toISOString(); E.partidos.push({id:'m'+Date.now(),fecha:ahora,creado:ahora,a,b,sets:s,estado:'ok',por:E.yo,origen:'partido',confirmado_por:'',inacabado:sinTerminar||undefined}); },
+    sinTerminar ? 'Guardado como sin terminar: queda el marcador, pero nadie sube ni baja.' : 'Guardado y ya cuenta. Avisa a la otra pareja con el botón de WhatsApp: tienen 24 h para decir si no fue así.');
+  if(ok){ sel=[]; sets=[[0,0],[0,0],[0,0]]; inac=false; ver('ranking'); } else pintarApuntar();
 };
 
 /* ---- piques ---- */
@@ -1159,6 +1186,104 @@ function pintarInstalar(){ let visto=false; try{ visto=!!localStorage.getItem(CL
   $('instalarCard').classList.toggle('oculto', visto || enPantallaInicio()); }
 $('btnInstalarOk').onclick=()=>{ try{ localStorage.setItem(CLAVE+'-instalada','1'); }catch(e){} pintarInstalar(); };
 
+/* ---- fotos de los jugadores (en el Drive de David; se piden con el código y se guardan en el móvil) ---- */
+const CLAVE_CARAS=CLAVE+'-caras';
+const caraValida = d => typeof d==='string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(d);
+let CARAS={}; try{ CARAS=JSON.parse(localStorage.getItem(CLAVE_CARAS))||{}; Object.keys(CARAS).forEach(k=>{ if(!CARAS[k]||!caraValida(CARAS[k].data)) delete CARAS[k]; }); }catch(e){ CARAS={}; }
+function guardarCaras(){ try{ localStorage.setItem(CLAVE_CARAS, JSON.stringify(CARAS)); }catch(e){} }
+async function traerCaras(){
+  if(DEMO || !E.codigo) return;
+  try{
+    const tengo={}; Object.entries(CARAS).forEach(([id,c])=>tengo[id]=c.fid);
+    const j=await api({accion:'fotos', tengo}), nuevo={};
+    Object.entries(j.fotos||{}).forEach(([id,c])=>{
+      if(c.data && caraValida(c.data)) nuevo[id]={fid:c.fid, data:c.data};
+      else if(CARAS[id] && CARAS[id].fid===c.fid) nuevo[id]=CARAS[id];
+    });
+    CARAS=nuevo; guardarCaras(); if(vista==='ranking'||vista==='ficha') pintarVista();
+  }catch(e){} // sin permiso de Drive o sin conexión: se ven las iniciales
+}
+const colorDe = id => { let h=0; for(const c of String(id)) h=(h*31+c.charCodeAt(0))%360; return `hsl(${h} 42% 40%)`; };
+function avatar(p, tam=30){
+  const c=CARAS[p];
+  if(c && caraValida(c.data)) return `<img class="ava" src="${c.data}" alt="" style="width:${tam}px;height:${tam}px">`;
+  return `<span class="ava" aria-hidden="true" style="width:${tam}px;height:${tam}px;background:${colorDe(p)};font-size:${Math.round(tam*.45)}px">${esc((nom(p)||'?').slice(0,1).toUpperCase())}</span>`;
+}
+function recortarCara(file){
+  return new Promise((ok,ko)=>{ const url=URL.createObjectURL(file), img=new Image();
+    img.onload=()=>{ const lado=Math.min(img.naturalWidth,img.naturalHeight), c=document.createElement('canvas'); c.width=c.height=256;
+      c.getContext('2d').drawImage(img,(img.naturalWidth-lado)/2,(img.naturalHeight-lado)/2,lado,lado,0,0,256,256);
+      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg',.85)); };
+    img.onerror=()=>{ URL.revokeObjectURL(url); ko(new Error('No he podido abrir esa imagen')); };
+    img.src=url; });
+}
+
+/* ---- ficha de cada jugador ---- */
+let fichaDe=null;
+function verFicha(p){ fichaDe=p; ver('ficha'); }
+$('ranking').addEventListener('click',ev=>{ const f=ev.target.closest('[data-ficha]'); if(f) verFicha(f.dataset.ficha); });
+function pintarFicha(){
+  const p=fichaDe||E.yo; if(!p || !NOMBRE[p]){ ver('ranking'); return; }
+  const soy = p===E.yo;
+  const {R,ms,delta}=calcular(), ord=orden(R,ms), S=estadisticas(ms)[p]||{pj:0,pg:0,racha:0};
+  const mis=ms.filter(m=>[...m.a,...m.b].includes(p));
+  const emp=mis.filter(empate).length, per=S.pj-S.pg-emp;
+  let jf=0,jc=0,sf=0,sc=0,r=0,mejor=0;
+  mis.forEach(m=>{ const enA=m.a.includes(p), g=juegos(m);
+    if(!m.pts){ jf+=enA?g[0]:g[1]; jc+=enA?g[1]:g[0]; (m.sets||[]).forEach(s=>{ const [x,y]=enA?s:[s[1],s[0]]; if(x>y) sf++; else if(y>x) sc++; }); }
+    if(!empate(m)){ r = cara(m,p).gana ? (r>0?r+1:1) : 0; mejor=Math.max(mejor,r); } });
+  let v=1000; const serie=[1000]; mis.forEach(m=>{ const d=delta[m.id]||0; v+= m.a.includes(p)?d:-d; serie.push(v); });
+  const pos=S.pj?ord.filter(q=>(estadisticas(ms)[q]||{}).pj).indexOf(p)+1:0;
+  // compañeros y rivales
+  const comp={}, riv={}, pct=o=>o.g/o.t;
+  mis.filter(m=>!empate(m)).forEach(m=>{ const c=cara(m,p);
+    comp[c.comp]=comp[c.comp]||{g:0,t:0}; comp[c.comp].t++; if(c.gana) comp[c.comp].g++;
+    c.riv.forEach(x=>{ riv[x]=riv[x]||{g:0,t:0}; riv[x].t++; if(c.gana) riv[x].g++; }); });
+  const cl=Object.entries(comp).filter(([,o])=>o.t>=2).sort((a,b)=>pct(b[1])-pct(a[1])||b[1].t-a[1].t);
+  const rl=Object.entries(riv).filter(([,o])=>o.t>=2);
+  const bestia=[...rl].sort((a,b)=>pct(a[1])-pct(b[1])||b[1].t-a[1].t)[0], victima=[...rl].sort((a,b)=>pct(b[1])-pct(a[1])||b[1].t-a[1].t)[0];
+  const item=(ico,t,x)=>`<div class="pique"><div class="ico">${ico}</div><div class="tx"><b>${t}</b><span>${x}</span></div></div>`;
+  const piques=[
+    cl[0]&&cl[0][1].g>0 ? item('💚','Pareja de oro: '+esc(nom(cl[0][0])), `${cl[0][1].g} de ${cl[0][1].t} ganados juntos`) : '',
+    bestia&&bestia[1].g<bestia[1].t ? item('😈','Bestia negra: '+esc(nom(bestia[0])), `Le ha ganado ${bestia[1].t-bestia[1].g} de ${bestia[1].t}`) : '',
+    victima&&victima!==bestia&&victima[1].g>0 ? item('😎','Víctima favorita: '+esc(nom(victima[0])), `Le ha ganado ${victima[1].g} de ${victima[1].t}`) : ''
+  ].join('');
+  // evolución de los puntos
+  let evol='';
+  if(serie.length>2){ const W=320,H=70, mn=Math.min(...serie)-5, mx=Math.max(...serie)+5, x=i=>8+i*(W-16)/(serie.length-1), y=v=>H-6-(v-mn)*(H-12)/(mx-mn);
+    const pts=serie.map((v,i)=>`${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' '), u=serie.length-1;
+    evol=`<svg class="evol" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolución de los puntos: de 1000 a ${serie[u]}"><line x1="8" x2="${W-8}" y1="${y(1000).toFixed(1)}" y2="${y(1000).toFixed(1)}" stroke="var(--linea)" stroke-dasharray="3 3"/><polyline points="${pts}" fill="none" stroke="var(--verde2)" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${x(u).toFixed(1)}" cy="${y(serie[u]).toFixed(1)}" r="4" fill="var(--verde)"/></svg>
+      <p class="sub" style="margin:2px 0 0;text-align:center">Empezó en 1000 · ahora ${serie[u]} · máximo ${Math.max(...serie)}</p>`; }
+  const trofeos=historialPremios().flatMap(h=>h.premios.filter(x=>x.quien.includes(p)).map(x=>`<div class="sub" style="font-size:14px;margin:3px 0">${x.ico} ${esc(x.tit)} · ${esc(h.nombre)}</div>`)).join('');
+  const ult=[...mis].reverse().slice(0,5).map(m=>htmlPartido(m,delta[m.id])).join('');
+  const est=(n,t)=>`<div class="stat"><b>${n}</b><span>${t}</span></div>`;
+  $('fichaCont').innerHTML = `
+    <div class="card"><div class="ficha-cab">${avatar(p,72)}<div style="min-width:0"><h2>${esc(nom(p))}</h2>
+      <div class="sub">${S.pj?`${pos}º de la clasificación · ${R[p]??1000} puntos`:`${R[p]??1000} puntos · todavía sin partidos`}</div></div></div>
+      ${soy?`<div class="acciones" style="margin-top:12px"><label class="btn sec peq" for="inCara" style="cursor:pointer">📸 ${CARAS[p]?'Cambiar mi foto':'Poner mi foto'}</label><button class="btn sec peq" id="btnOtroJugador" type="button">No soy ${esc(nom(p))}</button></div>
+      <input type="file" id="inCara" accept="image/*" class="oculto"><p class="sub" id="caraNota" style="margin:6px 0 0"></p>`:''}</div>
+    <div class="card"><h2>📊 Esta temporada</h2><div class="stats">
+      ${est(S.pj,'partidos')}${est(S.pg,'ganados')}${est(per,'perdidos')}${est(S.pj?Math.round(S.pg/S.pj*100)+'%':'–','victorias')}
+      ${est(sf+'-'+sc,'sets')}${est(jf+'-'+jc,'juegos')}${est(S.racha>0?'🔥'+S.racha:S.racha<0?'🥶'+(-S.racha):'–','racha')}${est(mejor||'–','mejor racha')}
+    </div>${emp?`<p class="sub" style="margin:8px 0 0">${emp} empate${emp>1?'s':''} o sin terminar.</p>`:''}${evol}</div>
+    ${piques?`<div class="card"><h2>🔥 Piques</h2>${piques}</div>`:''}
+    <div class="card"><h2>🏆 Trofeos</h2>${trofeos||'<p class="sub">Todavía ninguno. Se reparten cada quincena y cada mes.</p>'}</div>
+    <div class="card"><h2>📋 Últimos partidos</h2>${ult||'<p class="sub">Todavía no ha jugado.</p>'}</div>`;
+  if(soy){
+    $('btnOtroJugador').onclick=()=>{ E.yo=null; guardar(); entrada(); };
+    $('inCara').addEventListener('change',async ev=>{
+      const file=ev.target.files&&ev.target.files[0]; ev.target.value=''; if(!file) return;
+      $('caraNota').textContent='Preparando la foto…';
+      try{
+        const data=await recortarCara(file);
+        if(DEMO){ CARAS[p]={fid:'demo'+Date.now(), data}; guardarCaras(); }
+        else { $('caraNota').textContent='Subiendo…'; await api({accion:'subirFotoJugador', imagen:data, por:p}); await traerCaras(); if(!CARAS[p]){ CARAS[p]={fid:'local', data}; } }
+        toast('Foto puesta'); pintarFicha(); pintarCabecera();
+      }catch(e){ $('caraNota').textContent = 'No se ha podido subir: '+(e.message||'sin conexión'); }
+    });
+  }
+}
+
 /* ============ NAVEGACIÓN Y ENTRADA ============ */
 let vista='ranking';
 /* ---- vitrina ---- */
@@ -1175,11 +1300,11 @@ document.addEventListener('click',ev=>{ const b=ev.target.closest('[data-ir]'); 
 
 function ver(v){ vista=v; document.querySelectorAll('main>section').forEach(s=>s.classList.toggle('oculto',s.id!=='v-'+v));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v)); pintarVista(); window.scrollTo(0,0); }
-function pintarVista(){ ({ranking:pintarRanking,apuntar:pintarApuntar,piques:pintarPiques,cronica:pintarCronica,americano:pintarAmericano,torneo:pintarTorneo,vitrina:pintarVitrina})[vista](); }
+function pintarVista(){ ({ranking:pintarRanking,apuntar:pintarApuntar,piques:pintarPiques,cronica:pintarCronica,americano:pintarAmericano,torneo:pintarTorneo,vitrina:pintarVitrina,ficha:pintarFicha})[vista](); }
 function pintarTodo(){ pintarCabecera(); pintarVista(); }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>ver(b.dataset.v));
 $('btnActualizar').onclick=()=>sincronizar();
-$('btnYo').onclick=()=>{ E.yo=null; guardar(); entrada(); };
+$('btnYo').onclick=()=>{ if(E.yo) verFicha(E.yo); else entrada(); };
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden && E.codigo && Date.now()-(E.actualizado||0)>30000) sincronizar(); });
 
 function entrada(){
@@ -1200,12 +1325,12 @@ function entrada(){
     <div class="chips">${lista.map(j=>`<button class="chip" data-soy="${esc(j.id)}">${esc(j.n)}</button>`).join('') || '<span>Todavía no hay jugadores en la lista.</span>'}</div>
     ${DEMO?`<p style="margin-top:28px;font-size:12.5px;opacity:.7">Modo demo: nombres inventados y todo se guarda solo en este móvil.</p><button class="chip" id="btnReinicio" style="margin-top:6px;background:transparent;color:#fff;border-color:rgba(255,255,255,.4)">↺ Volver a los datos de ejemplo</button>`:''}`;
   d.querySelectorAll('[data-soy]').forEach(b=>b.onclick=()=>{ E.yo=b.dataset.soy; guardar(); sel=[];
-    $('entrada').classList.add('oculto'); $('app').classList.remove('oculto'); ver('ranking'); pintarCabecera(); portadaAlEntrar(); });
+    $('entrada').classList.add('oculto'); $('app').classList.remove('oculto'); pintarCabecera(); verFicha(E.yo); portadaAlEntrar(); traerCaras(); });
   const rb=$('btnReinicio'); if(rb) rb.onclick=()=>{ try{localStorage.removeItem(CLAVE);}catch(e){} E=cargar(); ponerJugadores(E.jugadores); ponerCfg(E.cfg); amSel=[]; toast('Datos de ejemplo recargados'); entrada(); };
 }
 
 function arrancar(){
-  if(E.yo && (DEMO || E.codigo)){ $('entrada').classList.add('oculto'); $('app').classList.remove('oculto'); pintarCabecera(); ver('ranking'); sincronizar(); portadaAlEntrar(); }
+  if(E.yo && (DEMO || E.codigo)){ $('entrada').classList.add('oculto'); $('app').classList.remove('oculto'); pintarCabecera(); ver('ranking'); sincronizar(); portadaAlEntrar(); traerCaras(); }
   else entrada();
 }
 /* ---- enlace con el código dentro (…/liga-padel/#c8873): se entra sin teclearlo ---- */
