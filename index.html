@@ -87,6 +87,13 @@ nav button.apuntar .i{background:var(--verde);color:var(--bola);width:44px;heigh
 .partido.pend{border-color:var(--naranja);background:#fff8f0}
 .partido[data-partido]{cursor:pointer}
 .partido .cron{margin-top:7px;font-size:13px;line-height:1.35;background:var(--fondo);border-radius:8px;padding:6px 9px;color:var(--tinta)}
+.partido .duda{margin-top:7px;font-size:13px;line-height:1.35;background:#fff1e0;border-left:3px solid var(--naranja);border-radius:6px;padding:6px 9px}
+.partido .rastro{margin-top:5px;font-size:12px;color:var(--gris)}
+.partido.endu{border-color:var(--naranja)}
+.movs{list-style:none;padding:0;margin:4px 0 0}
+.movs li{font-size:13px;line-height:1.4;padding:7px 0;border-top:1px solid var(--linea)}
+.movs li:first-child{border-top:0}
+.movs .cuando{color:var(--gris);font-size:12px}
 .partido .contar{margin-top:6px;font-size:13px;font-weight:600;color:var(--verde)}
 .hojaP{position:fixed;inset:0;z-index:70;background:rgba(10,30,22,.5);display:flex;align-items:flex-end;justify-content:center}
 .hojaP .caja{background:#fff;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px 16px calc(22px + env(safe-area-inset-bottom, 0px))}
@@ -227,6 +234,7 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
   <main>
     <section id="v-ranking">
       <div class="card" id="proxCard"></div>
+      <div class="card oculto" id="avisosCard"></div>
       <div class="card oculto" id="pendientesCard"></div>
       <div class="card">
         <h2>🏆 Clasificación</h2>
@@ -471,7 +479,7 @@ async function api(cuerpo, intento=0){
 }
 function aplicar(j){
   E.partidos=j.partidos||[]; E.jugadores=j.jugadores||[]; E.cfg=j.cfg||{}; E.proximos=(j.proximos||[]).map(p=>Object.assign({},p,{sitio:String(p.sitio||'').trim(), titulo:String(p.titulo||'').trim()}));
-  E.porra=j.porra||[]; E.proxJugados=j.proxJugados||{}; E.torneos=j.torneos||[]; E.actualizado=Date.now();
+  E.porra=j.porra||[]; E.proxJugados=j.proxJugados||{}; E.torneos=j.torneos||[]; E.admins=j.admins||[]; E.actualizado=Date.now();
   ponerJugadores(E.jugadores); ponerCfg(E.cfg); guardar();
 }
 let cargando=false;
@@ -634,6 +642,32 @@ function cara(m,p){ const enA=m.a.includes(p), w=ganador(m); return {comp:(enA?m
 const PLAZO_RECLAMAR=24*3600*1000; // David, 03-12-2026: 24 h para rectificar
 /** Recién apuntado: ya cuenta, pero la otra pareja tiene 24 h para decir «No fue así». */
 const esProvisional = m => m.estado==='ok' && (m.origen||'partido')==='partido' && !m.confirmado_por && Date.now()-t(m.creado||m.fecha) < PLAZO_RECLAMAR;
+/** En duda (04-12-2026): la otra pareja ya no quita un partido, dice cómo fue y queda en duda contando como se apuntó. */
+const esAdmin = q => !!q && (E.admins||[]).includes(q);
+const nombreAdmin = () => (E.admins||[]).filter(x=>NOMBRE[x]).map(nom)[0] || 'David';
+const mismaParejaEn = (m,x,y) => (m.a.includes(x)&&m.a.includes(y)) || (m.b.includes(x)&&m.b.includes(y));
+const puedeAceptar = (m,q) => !!m.disputa && !!q && [...m.a,...m.b].includes(q) && !mismaParejaEn(m,m.disputa.por,q);
+const horaCorta = iso => new Date(iso).toLocaleString('es-ES',{weekday:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+const parejasTxt = m => `${listaNombres(m.a)} contra ${listaNombres(m.b)}`;
+function textoDuda(d){
+  return `${esc(nom(d.por))} dice que ${d.sets?`fue <b>${esc(d.sets)}</b>${d.inacabado?' (sin terminar)':''}`:'no fue así'}${d.motivo&&d.motivo!=='No fue así'?`: «${esc(d.motivo)}»`:''}.`;
+}
+/** Qué le ha pasado a un partido, contado en una línea (también los quitados antes del 04-12, que no guardaban la hora). */
+function textoMovimiento(m){
+  const v=m.movimiento;
+  if(!v){ if(m.estado==='rechazado' && m.confirmado_por) return m.confirmado_por===m.por ? `Lo retiró ${esc(nom(m.por))}` : `🗑️ Lo quitó ${esc(nom(m.confirmado_por))}`; return ''; }
+  const q=esc(nom(v.por)), de=v.de?esc(nom(v.de)):'';
+  switch(v.que){
+    case 'enDuda': return `⚠️ ${q} dijo que no fue así`;
+    case 'retirado': return `Lo retiró ${q}`;
+    case 'sinQueja': return `✔ ${q} lo dio por bueno`;
+    case 'corregido': return `✏️ Corregido: ${q} aceptó la versión de ${de}${v.antes?` (antes ${esc(v.antes)})`:''}`;
+    case 'quitado': return `🗑️ Quitado: ${q} aceptó lo que dijo ${de}${v.motivo?` («${esc(v.motivo)}»)`:''}`;
+    case 'decidido': return `⚖️ Decidió ${q}: ${v.vale==='original'?'vale como se apuntó':v.vale==='correccion'?`vale la versión de ${de}${v.antes?` (antes ${esc(v.antes)})`:''}`:'se quita'}`;
+    case 'recuperado': return `↩️ Lo recuperó ${q}`;
+  }
+  return '';
+}
 function puedeResolver(m,quien){
   const cuatro=[...m.a,...m.b];
   if(!quien || !cuatro.includes(quien) || quien===m.por) return false;
@@ -687,11 +721,32 @@ function pintarRanking(){
     ? `<p class="sub">Llevamos ${mes.partidos} partido${mes.partidos>1?'s':''} este mes y de momento nadie se lleva premio. Queda partido.</p>`
     : '<p class="sub">Todavía no hay partidos este mes. El primero que juegue empieza a sumar.</p>');
 
-  const pend=E.partidos.filter(m=>m.estado==='pend' || esProvisional(m)).sort((x,y)=>t(y.creado||y.fecha)-t(x.creado||x.fecha));
+  pintarAvisos();
+  const pend=E.partidos.filter(m=>(m.estado==='pend' || esProvisional(m)) && !m.disputa).sort((x,y)=>t(y.creado||y.fecha)-t(x.creado||x.fecha));
   $('pendientesCard').classList.toggle('oculto',!pend.length);
-  $('pendientesCard').innerHTML = pend.length? `<h2>⏳ Recién apuntados</h2><p class="sub" style="margin:-4px 0 8px">Ya cuentan. Si alguno no fue así, la otra pareja tiene 24 horas para quitarlo.</p>` + pend.map(m=>htmlPartido(m,null,true)).join('') : '';
+  $('pendientesCard').innerHTML = pend.length? `<h2>⏳ Recién apuntados</h2><p class="sub" style="margin:-4px 0 8px">Ya cuentan. Si alguno no fue así, la otra pareja tiene 24 horas para corregirlo.</p>` + pend.map(m=>htmlPartido(m,null,true)).join('') : '';
   const vistos=E.partidos.filter(m=>m.estado==='ok' && enTemporada(m)).sort((x,y)=>t(x.fecha)-t(y.fecha)); // con los amistosos
   $('ultimos').innerHTML = [...vistos].reverse().slice(0,10).map(m=>htmlPartido(m,delta[m.id])).join('') || '<p class="sub">Todavía no hay partidos. Apunta el primero con el botón +.</p>';
+}
+
+/** Avisos de Inicio (04-12-2026): partidos en duda, lo que se ha quitado, corregido o recuperado en los últimos
+    3 días (a la vista de todos) y, solo para David, los quitados de las dos últimas semanas para recuperarlos. */
+const DIAS_AVISOS=3, DIAS_PAPELERA=14;
+function pintarAvisos(){
+  const ahora=Date.now(), cuandoMov=m=>t((m.movimiento&&m.movimiento.cuando)||m.creado||m.fecha);
+  const duda=E.partidos.filter(m=>m.disputa && m.estado!=='rechazado').sort((x,y)=>t(y.disputa.cuando)-t(x.disputa.cuando));
+  const movs=E.partidos.filter(m=>{
+    const v=m.movimiento;
+    if(v) return !['enDuda','retirado'].includes(v.que) && ahora-t(v.cuando)<DIAS_AVISOS*DIA;
+    return m.estado==='rechazado' && m.confirmado_por && m.confirmado_por!==m.por && ahora-t(m.creado||m.fecha)<DIAS_AVISOS*DIA; // los de antes del 04-12
+  }).sort((x,y)=>cuandoMov(y)-cuandoMov(x));
+  const papelera=esAdmin(E.yo) ? E.partidos.filter(m=>m.estado==='rechazado' && ahora-cuandoMov(m)<DIAS_PAPELERA*DIA).sort((x,y)=>cuandoMov(y)-cuandoMov(x)) : [];
+  let h='';
+  if(duda.length) h+=`<h2>⚠️ En duda</h2><p class="sub" style="margin:-4px 0 8px">Siguen contando como se apuntaron hasta que se arreglen: la otra pareja acepta la corrección, quien se quejó la retira o decide ${esc(nombreAdmin())}.</p>`+duda.map(m=>htmlPartido(m,null,true)).join('');
+  if(movs.length) h+=`<h2${duda.length?' style="margin-top:14px"':''}>🔔 Movimientos</h2><ul class="movs">`+movs.map(m=>`<li>${textoMovimiento(m)} · ${esc(parejasTxt(m))}, ${esc(marcador(m))}${m.inacabado?' (sin terminar)':''} <span class="cuando">· ${m.movimiento?esc(horaCorta(m.movimiento.cuando)):'partido del '+esc(horaCorta(m.creado||m.fecha))}</span></li>`).join('')+'</ul>';
+  if(papelera.length) h+=`<details style="margin-top:12px"><summary class="sub" style="cursor:pointer">🗑️ Quitados de las dos últimas semanas (${papelera.length}) · solo lo ves tú</summary><ul class="movs">`+
+    papelera.map(m=>`<li>${esc(parejasTxt(m))}, ${esc(marcador(m))} <span class="cuando">· ${esc(horaCorta(m.creado||m.fecha))}</span><br>${textoMovimiento(m)||'Quitado'} <button class="btn sec peq" data-recuperar="${esc(m.id)}" style="margin-left:6px">↩️ Recuperar</button></li>`).join('')+'</ul></details>';
+  $('avisosCard').classList.toggle('oculto',!h); $('avisosCard').innerHTML=h;
 }
 
 /** Enlace de WhatsApp con el aviso ya escrito; quien lo apuntó elige a quién mandarlo (o al grupo). */
@@ -722,10 +777,19 @@ function htmlPartido(m,d,pend,enHoja){
   const sc = m.pts? [m.pts[0]+'',m.pts[1]+''] : [(m.sets||[]).map(s=>s[0]).join(' '), (m.sets||[]).map(s=>s[1]).join(' ')];
   const eq=(e,i)=>`<div class="eq ${w===i?'gana':''}"><span>${w===i?'🏅 ':''}${e.map(p=>esc(nom(p))).join(' / ')}</span><span class="score">${sc[i]}</span></div>`;
   let acc='';
-  if(pend){
+  if(pend && m.disputa){
+    const d=m.disputa, b=[];
+    if(puedeAceptar(m,E.yo)) b.push(`<button class="btn peq" data-aceptar="${esc(m.id)}">✔ Vale, ${d.sets?'corrígelo':'quítalo'}</button>`);
+    if(E.yo && mismaParejaEn(m,d.por,E.yo)) b.push(`<button class="btn sec peq" data-confirmar="${esc(m.id)}">Retirar mi queja</button>`);
+    if(E.yo && E.yo===m.por) b.push(`<button class="btn sec peq" data-rechazar="${esc(m.id)}">Retirar el partido</button>`);
+    if(esAdmin(E.yo)) b.push(`<button class="btn sec peq" data-decidir="${esc(m.id)}">⚖️ Decidir</button>`);
+    if(b.length) acc=`<div class="acciones">${b.join('')}</div>`;
+    const quien=[...m.a,...m.b].filter(p=>puedeAceptar(m,p)).map(p=>esc(nom(p))).join(' o ');
+    acc+=`<div class="sub" style="margin-top:6px;font-size:12px">Lo apuntó ${esc(nom(m.por))}. ${quien?`Lo puede${quien.includes(' o ')?'n':''} aceptar ${quien}; si no, decide ${esc(nombreAdmin())}.`:''}</div>`;
+  } else if(pend){
     const otros=[...m.a,...m.b].filter(p=>puedeResolver(m,p)).map(p=>esc(nom(p))).join(' o ');
     const prov=esProvisional(m), hasta=new Date(t(m.creado||m.fecha)+PLAZO_RECLAMAR).toLocaleString('es-ES',{weekday:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
-    if(puedeResolver(m,E.yo)) acc=`<div class="acciones"><button class="btn peq" data-confirmar="${esc(m.id)}">✔ ${prov?'Está bien':'Confirmar'}</button><button class="btn sec peq" data-rechazar="${esc(m.id)}">No fue así</button></div>`;
+    if(puedeResolver(m,E.yo)) acc=`<div class="acciones"><button class="btn peq" data-confirmar="${esc(m.id)}">✔ ${prov?'Está bien':'Confirmar'}</button><button class="btn sec peq" data-corregir="${esc(m.id)}">No fue así</button></div>`;
     else if(E.yo && E.yo===m.por) acc=`<div class="acciones">${prov?`<a class="btn peq" href="${avisoWhatsApp(m)}" target="_blank" rel="noopener">📲 Avisar por WhatsApp</a>`:''}<button class="btn sec peq" data-rechazar="${esc(m.id)}">Retirar</button></div>`;
     acc+= prov ? `<div class="sub" style="margin-top:6px;font-size:12px">Lo apuntó ${esc(nom(m.por))}. Ya cuenta. ${otros||'La otra pareja'} puede${otros.includes(' o ')?'n':''} decir «No fue así» hasta el ${hasta}.</div>`
                : `<div class="sub" style="margin-top:6px;font-size:12px">Lo apuntó ${esc(nom(m.por))}. Lo confirma ${otros||'alguien de la otra pareja'}.</div>`;
@@ -738,7 +802,9 @@ function htmlPartido(m,d,pend,enHoja){
     else if(E.yo && m.estado!=='rechazado' && [...m.a,...m.b].includes(E.yo)) cron=`<div class="contar">✍️ Contar cómo fue</div>`;
   }
   const po=textoPorraPartido(m); if(po) cron+=`<div class="sub" style="margin-top:4px;font-size:12.5px">${esc(po)}</div>`;
-  return `<div class="partido ${pend?'pend':''}"${enHoja?'':` data-partido="${esc(m.id)}"`}>${eq(m.a,0)}${eq(m.b,1)}<div class="meta"><span>${fecha}</span>${dTxt}</div>${cron}${acc}</div>`;
+  if(m.disputa && m.estado!=='rechazado') cron=`<div class="duda">⚠️ <b>En duda.</b> ${textoDuda(m.disputa)} Mientras, cuenta como se apuntó.</div>`+cron;
+  else if(m.movimiento && ['corregido','decidido','recuperado','sinQueja'].includes(m.movimiento.que)) cron+=`<div class="rastro">${textoMovimiento(m)}</div>`;
+  return `<div class="partido ${pend?'pend':''}${m.disputa&&m.estado!=='rechazado'?' endu':''}"${enHoja?'':` data-partido="${esc(m.id)}"`}>${eq(m.a,0)}${eq(m.b,1)}<div class="meta"><span>${fecha}</span>${dTxt}</div>${cron}${acc}</div>`;
 }
 
 /* ---- crónica y foto de cada partido ---- */
@@ -810,10 +876,85 @@ async function traerFotoP(m){
 document.addEventListener('click',ev=>{
   const c=ev.target.closest('[data-confirmar]'), r=ev.target.closest('[data-rechazar]');
   if(c){ const id=c.dataset.confirmar; c.disabled=true;
-    enviar({accion:'confirmar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='ok'; m.confirmado_por=E.yo;}, 'Hecho. Ese resultado ya es definitivo.', true); }
+    enviar({accion:'confirmar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='ok'; m.confirmado_por=E.yo; if(m.disputa){ m.movimiento={que:'sinQueja',por:E.yo,de:m.disputa.por,cuando:new Date().toISOString()}; delete m.disputa; }}, 'Hecho. Ese resultado ya es definitivo.', true); }
   if(r){ const id=r.dataset.rechazar; r.disabled=true;
-    enviar({accion:'rechazar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='rechazado';}, 'Quitado del ranking. Que se vuelva a apuntar bien.', true); }
+    enviar({accion:'rechazar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='rechazado'; m.confirmado_por=E.yo; delete m.disputa; m.movimiento={que:'retirado',por:E.yo,cuando:new Date().toISOString()};}, 'Retirado. Si hace falta, apúntalo otra vez bien.', true); }
+  const co=ev.target.closest('[data-corregir]'); if(co) abrirCorregir(co.dataset.corregir);
+  const ac=ev.target.closest('[data-aceptar]');
+  if(ac){ const id=ac.dataset.aceptar, m=E.partidos.find(x=>x.id===id); if(!m||!m.disputa) return; ac.disabled=true;
+    enviar({accion:'aceptarCorreccion',id,por:E.yo}, ()=>aplicarCorreccionLocal(m,{que:m.disputa.sets?'corregido':'quitado'}),
+      m.disputa.sets?'Corregido. Ya cuenta con el marcador bueno.':'Quitado del ranking.', true); }
+  const de=ev.target.closest('[data-decidir]'); if(de) abrirDecidir(de.dataset.decidir);
+  const re=ev.target.closest('[data-recuperar]');
+  if(re){ const id=re.dataset.recuperar; re.disabled=true;
+    enviar({accion:'recuperar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='ok'; m.confirmado_por=E.yo; delete m.disputa; m.movimiento={que:'recuperado',por:E.yo,cuando:new Date().toISOString()};}, 'Recuperado. Vuelve a contar.', true); }
 });
+/** Lo mismo que hace la hoja al aceptar o decidir la corrección, para verlo ya. */
+function aplicarCorreccionLocal(m,mov){
+  const d=m.disputa, ahora=new Date().toISOString();
+  if(d.sets){ mov.antes=marcador(m)+(m.inacabado?' (sin terminar)':''); m.sets=d.sets.split(' ').map(x=>x.split('-').map(Number)); if(d.inacabado) m.inacabado=true; else delete m.inacabado; m.estado='ok'; }
+  else m.estado='rechazado';
+  m.confirmado_por=E.yo; m.movimiento=Object.assign({por:E.yo,de:d.por,cuando:ahora},d.motivo?{motivo:d.motivo}:{},mov); delete m.disputa;
+}
+/** «No fue así»: la otra pareja pone cómo fue. El partido no se quita: queda en duda y sigue contando. */
+let cSets=[[0,0],[0,0],[0,0]], cInac=false, cNoJugado=false;
+function abrirCorregir(id){
+  const m=E.partidos.find(x=>x.id===id); if(!m) return; abiertoP='corregir';
+  cSets=[0,1,2].map(i=>(m.sets&&m.sets[i])?m.sets[i].slice():[0,0]); cInac=!!m.inacabado; cNoJugado=!!m.pts;
+  pintarCorregir(m);
+  $('hojaP').classList.remove('oculto');
+}
+function pintarCorregir(m){
+  const motivo=$('cMotivo')?$('cMotivo').value:'';
+  $('hojaPCaja').innerHTML=`<div class="tit"><h2>✏️ ¿Cómo fue?</h2><button class="cerrar" data-cerrarP aria-label="Cerrar">✕</button></div>
+    ${htmlPartido(m,null,false,true)}
+    <p class="sub" style="margin-top:8px">El partido no se quita: queda «en duda» y sigue contando como se apuntó hasta que ${esc(nom(m.por))} o su pareja acepten tu versión. Si no os ponéis de acuerdo, decide ${esc(nombreAdmin())}. Todo el grupo verá quién lo ha dicho.</p>
+    ${m.pts?'':`<label class="sub" style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="cNoJugado" ${cNoJugado?'checked':''}> No se jugó así (otras parejas, no se jugó…): hay que quitarlo</label>`}
+    ${cNoJugado?'':`<div class="sets" id="cSetsBox" style="margin-top:6px"><div></div><div class="cab" style="color:var(--verde)">${esc(listaNombres(m.a))}</div><div class="cab" style="color:var(--azul)">${esc(listaNombres(m.b))}</div>`+
+      cSets.map((s,i)=>`<label>Set ${i+1}${i===2?'<br><small>si hubo</small>':''}</label>`+[0,1].map(k=>`<div class="num ${k?'b':'a'}"><button data-cset="${i},${k},-1" aria-label="menos">−</button><span>${s[k]}</span><button data-cset="${i},${k},1" aria-label="más">+</button></div>`).join('')).join('')+`</div>
+      <label class="sub" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="cInac" ${cInac?'checked':''}> No se terminó</label>`}
+    <textarea id="cMotivo" maxlength="140" style="margin-top:10px" placeholder="${cNoJugado?'Qué pasó (obligatorio). Ej.: «jugamos con otras parejas»':'Qué pasó (si quieres). Ej.: «el segundo fue 6-4»'}">${esc(motivo)}</textarea>
+    <button class="btn" id="btnCorregir" style="width:100%;margin-top:12px">Mandar</button>`;
+  const box=$('cSetsBox'); if(box) box.addEventListener('click',ev=>{ const b=ev.target.closest('[data-cset]'); if(!b) return; const [i,k,d]=b.dataset.cset.split(',').map(Number); cSets[i][k]=Math.max(0,Math.min(7,cSets[i][k]+d)); pintarCorregir(m); });
+  if($('cNoJugado')) $('cNoJugado').onchange=ev=>{ cNoJugado=ev.target.checked; pintarCorregir(m); };
+  if($('cInac')) $('cInac').onchange=ev=>{ cInac=ev.target.checked; };
+  $('btnCorregir').onclick=async()=>{
+    const motivo=$('cMotivo').value.replace(/\s+/g,' ').trim();
+    const cuerpo={accion:'corregir',id:m.id,por:E.yo,motivo:motivo||undefined};
+    let setsTxt='';
+    if(cNoJugado){ if(!motivo){ toast('Cuenta qué pasó, para que lo entiendan.'); return; } }
+    else {
+      const ss=cSets.filter((s,i)=>i<2 || s[0]+s[1]>0);
+      setsTxt=ss.map(s=>s[0]+'-'+s[1]).join(' ');
+      if(setsTxt===marcador(m) && cInac===!!m.inacabado && !motivo){ toast('Es el mismo marcador: cámbialo o di qué pasó.'); return; }
+      cuerpo.sets=ss; if(cInac) cuerpo.inacabado=true;
+    }
+    $('btnCorregir').disabled=true; $('btnCorregir').textContent='Mandando…';
+    const ok=await enviar(cuerpo, ()=>{ m.disputa=Object.assign({por:E.yo,motivo:motivo||(setsTxt?'':'No fue así'),cuando:new Date().toISOString()}, setsTxt?{sets:setsTxt}:{}, setsTxt&&cInac?{inacabado:true}:{}); },
+      `Mandado. Queda en duda hasta que ${nom(m.por)} o su pareja lo acepten.`);
+    if(ok) cerrarPartido(); else if($('btnCorregir')){ $('btnCorregir').disabled=false; $('btnCorregir').textContent='Mandar'; }
+  };
+}
+/** David decide un partido en duda. */
+function abrirDecidir(id){
+  const m=E.partidos.find(x=>x.id===id); if(!m||!m.disputa) return; abiertoP='decidir';
+  const d=m.disputa;
+  $('hojaPCaja').innerHTML=`<div class="tit"><h2>⚖️ Decidir</h2><button class="cerrar" data-cerrarP aria-label="Cerrar">✕</button></div>
+    ${htmlPartido(m,null,false,true)}
+    <p class="sub" style="margin-top:8px">Lo apuntó ${esc(nom(m.por))}. ¿Qué vale?</p>
+    <button class="btn sec opPar" data-vale="original">Vale como se apuntó: ${esc(marcador(m))}${m.inacabado?' (sin terminar)':''}</button>
+    ${d.sets?`<button class="btn sec opPar" data-vale="correccion">Vale lo que dice ${esc(nom(d.por))}: ${esc(d.sets)}${d.inacabado?' (sin terminar)':''}</button>`:''}
+    <button class="btn sec opPar" data-vale="quitar">Quitarlo del ranking</button>`;
+  $('hojaP').classList.remove('oculto');
+  $('hojaPCaja').querySelectorAll('[data-vale]').forEach(b=>b.onclick=async()=>{
+    const vale=b.dataset.vale; cerrarPartido();
+    enviar({accion:'decidir',id,vale,por:E.yo}, ()=>{
+      const mov={que:'decidido',vale};
+      if(vale==='correccion') aplicarCorreccionLocal(m,mov);
+      else { m.estado=vale==='quitar'?'rechazado':'ok'; m.confirmado_por=E.yo; m.movimiento=Object.assign({por:E.yo,de:d.por,cuando:new Date().toISOString()},mov); delete m.disputa; }
+    }, vale==='quitar'?'Quitado del ranking.':'Decidido. Ya está arreglado.', true);
+  });
+}
 
 /* ---- apuntar ---- */
 let sel=[], sets=[[0,0],[0,0],[0,0]], inac=false, amis=false;
