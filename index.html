@@ -1064,7 +1064,7 @@ function pintarProximos(){
     if(retado) acc+=`<button class="btn peq" data-reto-si="${esc(p.id)}">✅ Aceptamos</button><button class="btn sec peq" data-reto-no="${esc(p.id)}">Rechazar</button>`;
     if(pasado && f===0 && !espera) acc+=`<button class="btn peq" data-prox-res="${esc(p.id)}">✍️ Apuntar resultado</button>`;
     if(!pasado && !reto && E.yo && !estoy && f>0) acc+=`<button class="btn peq" data-prox-entra="${esc(p.id)}">🙋 Me apunto</button>`;
-    if(!pasado && !reto && f===0 && estoy) acc+=`<button class="btn sec peq" data-prox-par="${esc(p.id)}">👥 ${par?'Cambiar parejas':'Poner parejas'}</button>`;
+    if(!pasado && !reto && f===0 && (estoy || (E.yo && E.yo===p.por) || esAdmin(E.yo))) acc+=`<button class="btn ${par?'sec':''} peq" data-prox-par="${esc(p.id)}">👥 ${par?'Cambiar parejas':'Poner parejas'}</button>`;
     if(!pasado && !reto && estoy) acc+=`<button class="btn sec peq" data-prox-sale="${esc(p.id)}">Me salgo</button>`;
     if(!pasado) acc+=`<button class="btn sec peq" data-prox-cal="${esc(p.id)}">📅 Al calendario</button>`;
     if(!pasado) acc+=`<a class="btn sec peq" href="https://wa.me/?text=${encodeURIComponent(textoAvisoProx(p))}" target="_blank" rel="noopener">📲 Avisar</a>`;
@@ -1075,7 +1075,7 @@ function pintarProximos(){
           : f===0 ? (eq=>eq?`<div class="sub" style="margin-top:3px">⚖️ Lo más igualado según el ranking: ${esc(listaNombres(eq.a))} contra ${esc(listaNombres(eq.b))} (${Math.round(eq.ea*100)} % – ${100-Math.round(eq.ea*100)} %)</div>`:'')(parejasIgualadas(p.jugadores)) : '');
     const nota = espera ? `<div class="sub" style="margin-top:3px">Cuando acepten, se abre la porra.</div>`
       : pasado && f===0 ? '<div class="sub" style="margin-top:3px">¿Cómo quedó?</div>'
-      : !pasado ? `<div class="sub" style="margin-top:3px">${!reto && f===0 && !par ? 'Poned las parejas y se abre la porra. ' : ''}A partir de las ${new Date(p.cuando).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}${esHoy(p.cuando)?'':' de ese día'} podrás apuntar aquí el resultado, la crónica y la foto.</div>` : '';
+      : !pasado ? `<div class="sub" style="margin-top:3px">${!reto && f===0 && !par ? '🔮 Para abrir la porra faltan las parejas: las pone uno de los cuatro o quien lo organizó. ' : ''}A partir de las ${new Date(p.cuando).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}${esHoy(p.cuando)?'':' de ese día'} podrás apuntar aquí el resultado, la crónica y la foto.</div>` : '';
     return `<div class="prox ${f===0?'lleno':''}"><div class="cuando">${reto?'⚔️ Reto · ':''}${esc(fechaProx(p.cuando))}${p.sitio?' · '+esc(p.sitio):''}</div>
       ${quien}${par && !espera ? htmlPorra(p, pasado) : ''}${nota}
       ${acc?`<div class="acciones">${acc}</div>`:''}</div>`; }).join('')+'</div>';
@@ -1228,7 +1228,7 @@ function alCalendario(p){
 }
 function abrirOrganizar(){
   if(!E.yo){ toast('Primero elige quién eres'); return; }
-  abiertoP='organizar'; let jug=[E.yo], tipo='partido';
+  abiertoP='organizar'; let jug=[E.yo], tipo='partido', parOp=null; // parOp: qué parejas se eligen al crear (04-12-2026)
   const hoy=new Date(), sab=new Date(hoy); sab.setDate(hoy.getDate()+((6-hoy.getDay()+7)%7||7));
   const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
   $('hojaPCaja').innerHTML=`<div class="tit"><h2>📅 Organizar</h2><button class="cerrar" data-cerrarP aria-label="Cerrar">✕</button></div>
@@ -1242,6 +1242,7 @@ function abrirOrganizar(){
     <p class="sub" id="proxQuienTxt" style="margin:12px 0 6px">Quién juega (hasta 4; los huecos los cubre quien se apunte):</p>
     <div class="chips" id="proxChips"></div>
     <p class="sub" id="proxNota" style="margin:8px 0 0"></p>
+    <div id="proxParBox"></div>
     <button class="btn" id="btnCrearProx" style="width:100%;margin-top:12px">Guardar</button>`;
   $('hojaP').classList.remove('oculto');
   const chips=()=>{
@@ -1254,7 +1255,15 @@ function abrirOrganizar(){
     const f=4-jug.length;
     $('proxNota').textContent = tipo==='quedada' ? `Van ${jug.length}. Los demás podrán apuntarse desde la app.`
       : tipo==='reto' ? (jug.length<2 ? 'Toca primero a tu pareja y después a los dos que retas.' : jug.length<4 ? `Tu pareja: ${nom(jug[1])}. Ahora toca a los dos que retas.` : `${listaNombres(jug.slice(0,2))} retan a ${listaNombres(jug.slice(2))}. Tienen que aceptar desde la app.`)
-      : f ? (f===1?'Falta uno.':`Faltan ${f}.`)+' Los demás podrán apuntarse desde la app.' : 'Completo: estáis los cuatro.'; };
+      : f ? (f===1?'Falta uno.':`Faltan ${f}.`)+' Los demás podrán apuntarse desde la app.' : 'Completo: están los cuatro.';
+    pintarParCrear(); };
+  const opsPar=()=>{ const j=jug; return [[[j[0],j[1]],[j[2],j[3]]],[[j[0],j[2]],[j[1],j[3]]],[[j[0],j[3]],[j[1],j[2]]]]; };
+  const pintarParCrear=()=>{
+    if(tipo!=='partido' || jug.length!==4){ parOp=null; $('proxParBox').innerHTML=''; return; }
+    const eq=parejasIgualadas(jug), es=(o,x)=>x && ((mismaPareja(o[0],x[0])&&mismaPareja(o[1],x[1])) || (mismaPareja(o[0],x[1])&&mismaPareja(o[1],x[0])));
+    $('proxParBox').innerHTML=`<div class="porra"><div class="sub">🔮 <b>¿Cómo van las parejas?</b> Ponlas y la porra se abre ya. Si aún no lo sabéis, déjalo y se ponen luego.</div>
+      ${opsPar().map((o,i)=>`<button class="btn ${parOp===i?'':'sec'} opPar" data-opc="${i}" style="margin-top:6px">${parOp===i?'✔ ':''}${esc(listaNombres(o[0]))} contra ${esc(listaNombres(o[1]))}${eq && es(o,[eq.a,eq.b])?' · ⚖️ la más igualada':''}</button>`).join('')}</div>`; };
+  $('proxParBox').onclick=ev=>{ const c=ev.target.closest('[data-opc]'); if(!c) return; const i=+c.dataset.opc; parOp = parOp===i ? null : i; pintarParCrear(); };
   chips();
   $('proxTipo').onclick=ev=>{ const c=ev.target.closest('[data-tipo]'); if(!c) return; tipo=c.dataset.tipo;
     $('proxTipo').querySelectorAll('[data-tipo]').forEach(x=>x.classList.toggle('a',x.dataset.tipo===tipo));
@@ -1271,7 +1280,7 @@ function abrirOrganizar(){
   $('proxChips').onclick=ev=>{ const c=ev.target.closest('[data-pj]'); if(!c) return; const id=c.dataset.pj;
     if(tipo==='torneo'){ jug = jug[1]===id ? [E.yo] : [E.yo,id]; chips(); return; }
     if(tipo==='reto' && id===E.yo) return; // el reto lo lanzas tú
-    if(jug.includes(id)) jug=jug.filter(x=>x!==id); else if(tipo==='quedada' || jug.length<4) jug.push(id); else { toast('Ya hay cuatro'); return; } chips(); };
+    if(jug.includes(id)) jug=jug.filter(x=>x!==id); else if(tipo==='quedada' || jug.length<4) jug.push(id); else { toast('Ya hay cuatro'); return; } parOp=null; chips(); };
   $('btnCrearProx').onclick=async()=>{
     const dia=$('proxDia').value, hora=$('proxHora').value, sitio=$('proxSitio').value.trim(), titulo=$('proxTitulo').value.trim();
     if(tipo==='quedada' && titulo.length<2){ $('proxNota').textContent='Pon qué es la quedada.'; return; }
@@ -1282,12 +1291,14 @@ function abrirOrganizar(){
     $('btnCrearProx').disabled=true; $('btnCrearProx').textContent='Guardando…';
     const cuando=dia+'T'+hora;
     const plazas=tipo==='torneo'?+$('proxPlazas').value:undefined;
-    const ok=await enviar({accion:'crearProximo',tipo,titulo:tipo==='quedada'||tipo==='torneo'?titulo:undefined,plazas,cuando,sitio,jugadores:jug,por:E.yo},
+    const conPar=tipo==='partido' && jug.length===4 && parOp!=null, op=conPar?opsPar()[parOp]:null;
+    if(conPar) jug=op[0].concat(op[1]); // en orden: pareja 1 y pareja 2
+    const ok=await enviar({accion:'crearProximo',tipo,titulo:tipo==='quedada'||tipo==='torneo'?titulo:undefined,plazas,cuando,sitio,jugadores:jug,conParejas:conPar||undefined,por:E.yo},
       ()=>{ (E.proximos=E.proximos||[]).push({id:'x'+Date.now(),tipo,titulo,cuando,sitio,jugadores:jug.slice(),por:E.yo,estado:'abierto',
-              parejas:tipo==='reto'?[jug.slice(0,2),jug.slice(2,4)]:null, reto:tipo==='reto'?'pendiente':'', plazas, parTo:tipo==='torneo'&&jug.length===2?[jug.slice()]:[]}); },
+              parejas:tipo==='reto'||conPar?[jug.slice(0,2),jug.slice(2,4)]:null, reto:tipo==='reto'?'pendiente':'', plazas, parTo:tipo==='torneo'&&jug.length===2?[jug.slice()]:[]}); },
       tipo==='torneo' ? 'Torneo convocado 🏆 Dale a «📲 Invitar» para mandarlo al grupo.' :
       tipo==='quedada' ? 'Quedada guardada. Dale a «📲 Avisar» para que se apunte la gente.' :
-      tipo==='reto' ? 'Reto lanzado ⚔️ Dale a «📲 Avisar» para que se enteren.' : jug.length<4 ? 'Guardado. Dale a «📲 Avisar» para que se apunte quien falte.' : 'Guardado. ¡A jugar!');
+      tipo==='reto' ? 'Reto lanzado ⚔️ Dale a «📲 Avisar» para que se enteren.' : conPar ? 'Guardado con parejas: la porra ya está abierta 🔮 Dale a «📲 Avisar».' : jug.length<4 ? 'Guardado. Dale a «📲 Avisar» para que se apunte quien falte.' : 'Guardado. ¡A jugar!');
     if(ok) cerrarPartido(); else if($('btnCrearProx')){ $('btnCrearProx').disabled=false; $('btnCrearProx').textContent='Guardar'; }
   };
 }
