@@ -582,11 +582,15 @@ function semanasSeguidas(p){
 /* ---- porra (03-12-2026): sin dinero; se resuelve con el partido apuntado desde ese próximo ---- */
 const mismaPareja=(x,y)=>!!x&&!!y&&x.length===2&&y.length===2&&x.every(q=>y.includes(q));
 const porraDe = id => (E.porra||[]).filter(x=>x.prox===id);
+/** Quién gana la porra: el ganador o, si no se terminó, la pareja que iba por delante (David, 06-12-2026).
+    Si no se terminó y no iba nadie por delante, null: esa porra no cuenta. */
+const ganaPorra = m => m.inacabado ? porDelante(m) : ganador(m);
 function apuestasResueltas(){
   const J=E.proxJugados||{}, out=[];
   (E.porra||[]).forEach(x=>{ const m=E.partidos.find(q=>q.id===J[x.prox]);
-    if(!m || m.estado!=='ok' || m.inacabado) return; // sin terminar o quitado: esa porra no cuenta
-    out.push({quien:x.quien, ok:mismaPareja(ganador(m)===0?m.a:m.b, x.gana), fecha:m.fecha}); });
+    if(!m || m.estado!=='ok') return; // quitado: esa porra no cuenta
+    const w=ganaPorra(m); if(w==null) return; // sin terminar e igualados: tampoco
+    out.push({quien:x.quien, ok:mismaPareja(w===0?m.a:m.b, x.gana), fecha:m.fecha}); });
   return out;
 }
 function adivinos(desde=0, hasta=Infinity){
@@ -783,14 +787,14 @@ function avisoWhatsApp(m){
 function porraDelPartido(m){
   const J=E.proxJugados||{}, prox=Object.keys(J).find(k=>J[k]===m.id); if(!prox) return null;
   const ap=porraDe(prox).filter(x=>NOMBRE[x.quien]); if(!ap.length) return null;
-  if(m.inacabado) return {anulada:true, ap};
-  const w=ganador(m)===0?m.a:m.b, si=ap.filter(x=>mismaPareja(x.gana,w)), no=ap.filter(x=>!mismaPareja(x.gana,w));
+  const g=ganaPorra(m); if(g==null) return {anulada:true, ap};
+  const w=g===0?m.a:m.b, si=ap.filter(x=>mismaPareja(x.gana,w)), no=ap.filter(x=>!mismaPareja(x.gana,w));
   return {si:si.map(x=>x.quien), no:no.map(x=>x.quien), ap};
 }
 function textoPorraPartido(m){
   const r=porraDelPartido(m); if(!r) return '';
-  if(r.anulada) return `🔮 Porra anulada: el partido no se terminó (${r.ap.length} apuesta${r.ap.length>1?'s':''}).`;
-  return '🔮 ' + (r.si.length?`Acertaron ${listaNombres(r.si)}`:'Nadie acertó') + (r.no.length?` · fallaron ${listaNombres(r.no)}`:'');
+  if(r.anulada) return `🔮 Porra anulada: el partido no se terminó y iban igualados (${r.ap.length} apuesta${r.ap.length>1?'s':''}).`;
+  return '🔮 ' + (m.inacabado?'Sin terminar, cuenta quien iba por delante. ':'') + (r.si.length?`Acertaron ${listaNombres(r.si)}`:'Nadie acertó') + (r.no.length?` · fallaron ${listaNombres(r.no)}`:'');
 }
 const corta=(s,n)=>{ s=String(s).replace(/\s+/g,' ').trim(); return s.length>n ? s.slice(0,n-1).trimEnd()+'…' : s; };
 /** Crónica de un partido: si no tiene nada la escribe cualquiera; si ya tiene, quien la escribió o uno de los cuatro (igual que en la hoja). */
