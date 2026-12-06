@@ -531,7 +531,21 @@ function ganador(m){
   let a=0,b=0; (m.sets||[]).forEach(s=>{ if(s[0]>s[1])a++; else if(s[1]>s[0])b++; });
   if(a!==b) return a>b?0:1; const g=juegos(m); return g[0]>=g[1]?0:1;
 }
-const empate = m => (!!m.pts && m.pts[0]===m.pts[1]) || !!m.inacabado; // un partido sin terminar cuenta como empate
+const empate = m => (!!m.pts && m.pts[0]===m.pts[1]) || !!m.inacabado; // un partido sin terminar cuenta como empate en las estadísticas
+/** Un set acabado: 6-0 a 6-4, 7-5 o 7-6 (y al revés). */
+const setAcabado = s => { const a=Math.max(s[0],s[1]), b=Math.min(s[0],s[1]); return (a===6 && b<=4) || (a===7 && (b===5||b===6)); };
+/** Partido sin terminar (encuesta del grupo, 03-12-2026; David lo cerró el 06-12-2026): la pareja que iba por delante
+    suma la mitad de lo que sumaría si ganara y la otra pierde lo mismo. Va por delante quien lleva más sets acabados;
+    si van igual, quien gana el set que se quedó a medias. Si también ahí van igual, nadie sube ni baja.
+    Devuelve 0 (pareja 1), 1 (pareja 2) o null. */
+const SIN_TERMINAR = .5;
+function porDelante(m){
+  if(m.pts || !(m.sets||[]).length) return null;
+  const ac=m.sets.filter(setAcabado), a=ac.filter(s=>s[0]>s[1]).length, b=ac.length-a;
+  if(a!==b) return a>b?0:1;
+  const u=m.sets[m.sets.length-1]; if(setAcabado(u) || u[0]===u[1]) return null;
+  return u[0]>u[1]?0:1;
+}
 function marcador(m){ return m.pts ? `${m.pts[0]}-${m.pts[1]} pts` : (m.sets||[]).map(s=>s[0]+'-'+s[1]).join(' '); }
 /** Fiabilidad (03-12-2026, como el nivel de Playtomic): los 5 primeros partidos de cada uno mueven más sus puntos,
     y del 6 al 10 un poco más, para que el ranking se coloque antes. Cada uno sube o baja según los suyos. */
@@ -547,7 +561,9 @@ function calcular(hasta=Infinity){
     const ea=1/(1+Math.pow(10,(rb-ra)/400)); esp[m.id]=ea;
     const g=juegos(m); let dif=Math.abs(g[0]-g[1]); if(m.pts) dif=dif/3;
     const sa = empate(m) ? .5 : (ganador(m)===0?1:0);
-    const base = m.inacabado ? 0 : 32*(1+Math.min(dif,8)/16)*(sa-ea); // sin terminar: ni sube ni baja nadie
+    const pd = m.inacabado ? porDelante(m) : null;
+    const base = !m.inacabado ? 32*(1+Math.min(dif,8)/16)*(sa-ea)
+      : pd==null ? 0 : SIN_TERMINAR*32*(1+Math.min(dif,8)/16)*((pd===0?1:0)-ea); // sin terminar: la mitad para quien iba por delante
     const c={};
     m.a.forEach(p=>{ c[p]=Math.round(base*FIAB(n[p]||0)); }); m.b.forEach(p=>{ c[p]=-Math.round(base*FIAB(n[p]||0)); });
     Object.keys(c).forEach(p=>{ R[p]+=c[p]; if(!m.inacabado) n[p]=(n[p]||0)+1; });
@@ -979,7 +995,9 @@ function pintarApuntar(){
   $('btnInacabado').className='chip'+(inac?' a':''); $('btnAmistoso').className='chip'+(amis?' a':'');
   const ga=sets.filter(s=>s[0]>s[1]).length, gb=sets.filter(s=>s[1]>s[0]).length, algo=sets.some(s=>s[0]+s[1]>0);
   let aviso='', vale=false;
-  if(inac){ vale=algo; aviso = 'Cuenta como empate: nadie sube ni baja, pero el marcador queda apuntado. Pon cómo se quedó.'; }
+  const aMedias=!inac && sets.find(s=>s[0]!==s[1] && !setAcabado(s));
+  if(inac){ vale=algo; aviso = 'Pon cómo se quedó. La pareja que iba por delante suma la mitad de lo que sumaría ganando; si ibais igualados, nadie sube ni baja.'; }
+  else if(aMedias){ vale=false; aviso=`El ${aMedias[0]}-${aMedias[1]} no es un set terminado. Si se quedó así, marca «⏸️ No se terminó»; si no, corrige el marcador.`; }
   else if(sets.some(s=>s[0]!==s[1])){ vale = ga!==gb; if(!vale) aviso='Vais empatados a sets. Si jugasteis el tercero, apúntalo; si no, marca «No se terminó».'; }
   if(amis) aviso=(aviso?aviso+' ':'')+'Amistoso: queda apuntado con su crónica y su foto, pero no mueve el ranking ni cuenta para premios.';
   $('apAviso').textContent=aviso;
@@ -999,7 +1017,7 @@ $('btnGuardar').onclick=async()=>{
     ()=>{ const ahora=new Date().toISOString(), id='m'+Date.now(); E.partidos.push({id,fecha:ahora,creado:ahora,a,b,sets:s,estado:'ok',por:E.yo,origen:'partido',confirmado_por:'',inacabado:sinTerminar||undefined,amistoso:amistoso||undefined});
           if(prox) (E.proxJugados=E.proxJugados||{})[prox]=id; },
     amistoso ? 'Guardado como amistoso: se ve en el historial, pero no mueve el ranking.' :
-    sinTerminar ? 'Guardado como sin terminar: queda el marcador, pero nadie sube ni baja.' : 'Guardado y ya cuenta. Avisa a la otra pareja con el botón de WhatsApp: tienen 24 h para decir si no fue así.');
+    sinTerminar ? 'Guardado como sin terminar: la pareja que iba por delante suma la mitad.' : 'Guardado y ya cuenta. Avisa a la otra pareja con el botón de WhatsApp: tienen 24 h para decir si no fue así.');
   if(ok){
     const texto=$('apTxt').value.trim(), imagen=apImagen;
     if(texto || imagen){ // la crónica y la foto, en el partido que se acaba de guardar
