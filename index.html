@@ -486,7 +486,7 @@ async function api(cuerpo, intento=0){
 }
 function aplicar(j){
   E.partidos=j.partidos||[]; E.jugadores=j.jugadores||[]; E.cfg=j.cfg||{}; E.proximos=(j.proximos||[]).map(p=>Object.assign({},p,{sitio:String(p.sitio||'').trim(), titulo:String(p.titulo||'').trim()}));
-  E.porra=j.porra||[]; E.proxJugados=j.proxJugados||{}; E.torneos=j.torneos||[]; E.admins=j.admins||[]; E.actualizado=Date.now();
+  E.porra=j.porra||[]; E.proxJugados=j.proxJugados||{}; E.torneos=j.torneos||[]; E.admins=j.admins||[]; E.avisosPiloto=j.avisosPiloto; E.actualizado=Date.now();
   ponerJugadores(E.jugadores); ponerCfg(E.cfg); guardar();
 }
 let cargando=false;
@@ -2219,6 +2219,7 @@ function pintarFicha(){
       <div class="sub">${S.pj?`${pos}º de la clasificación · ${R[p]??1000} puntos`:`${R[p]??1000} puntos · todavía sin partidos`}${(n[p]||0)<NUEVO?` · 🌱 nuevo (${n[p]||0} de ${NUEVO})`:''}</div></div></div>
       ${soy?`<div class="acciones" style="margin-top:12px"><label class="btn sec peq" for="inCara" style="cursor:pointer">📸 ${CARAS[p]?'Cambiar mi foto':'Poner mi foto'}</label><button class="btn sec peq" id="btnOtroJugador" type="button">No soy ${esc(nom(p))}</button></div>
       <input type="file" id="inCara" accept="image/*" class="oculto"><p class="sub" id="caraNota" style="margin:6px 0 0"></p>`:''}</div>
+    ${soy && avisosDisponibles() ? '<div class="card"><h2>🔔 Avisos en este móvil</h2><div id="avisosCont"></div></div>' : ''}
     <div class="card"><h2>📊 Esta temporada</h2><div class="stats">
       ${est(S.pj,'partidos')}${est(S.pg,'ganados')}${est(per,'perdidos')}${est(S.pj?Math.round(S.pg/S.pj*100)+'%':'–','victorias')}
       ${est(sf+'-'+sc,'sets')}${est(jf+'-'+jc,'juegos')}${est(S.racha>0?'🔥'+S.racha:S.racha<0?'🥶'+(-S.racha):'–','racha')}${est(mejor||'–','mejor racha')}${est(SEM.ahora||'–','semanas seguidas')}${est(SEM.max||'–','récord de semanas')}
@@ -2229,7 +2230,8 @@ function pintarFicha(){
     <div class="card"><h2>🏅 Logros · ${conseguidos} de ${L.length}</h2>${htmlLogros}</div>
     <div class="card"><h2>📋 Últimos partidos</h2>${ult||'<p class="sub">Todavía no ha jugado.</p>'}</div>`;
   if(soy){
-    $('btnOtroJugador').onclick=()=>{ E.yo=null; E.pin=null; guardar(); entrada(); };
+    if(avisosDisponibles()) pintarAvisos();
+    $('btnOtroJugador').onclick=()=>{ olvidarAvisos(); E.yo=null; E.pin=null; guardar(); entrada(); };
     $('inCara').addEventListener('change',async ev=>{
       const file=ev.target.files&&ev.target.files[0]; ev.target.value=''; if(!file) return;
       $('caraNota').textContent='Preparando la foto…';
@@ -2241,6 +2243,98 @@ function pintarFicha(){
       }catch(e){ $('caraNota').textContent = 'No se ha podido subir: '+(e.message||'sin conexión'); }
     });
   }
+}
+
+/* ============ AVISOS AL MÓVIL (07-12-2026) ============
+   Firebase Cloud Messaging (proyecto padel-farra). El SDK se carga solo para quien los activa. La configuración y la
+   clave de avisos web son públicas por diseño: lo que manda los avisos es la hoja, con la cuenta de David.
+   En iPhone solo funcionan con la app en la pantalla de inicio (iOS 16.4 o más). */
+const FB_V='13.4.0', FB_VAPID='BF5SYQoYIsr25qBQma0WYG6uQI11YbKCu5AhygydBcg9ZrcntM-QdohAXgB3QiO2aYkCEMexXs8jVWQrbi6RiEk';
+const FB_CFG={apiKey:'AIzaSyCaRPN0DPQqCFfv62HY-5BMVp_eWgTpg80', authDomain:'padel-farra.firebaseapp.com', projectId:'padel-farra',
+  storageBucket:'padel-farra.firebasestorage.app', messagingSenderId:'771628532877', appId:'1:771628532877:web:a7f4a3c99f5b4eb02ecec4'};
+const AVISOS_TXT={completo:'🎾 Se completa un partido tuyo', hueco:'🙋 Hay un hueco en un partido', reto:'⚔️ Te retan o contestan tu reto', duda:'🤔 Ponen en duda un resultado tuyo'};
+const avisosDisponibles=()=>!DEMO && !!E.yo && Array.isArray(E.avisosPiloto) && (!E.avisosPiloto.length || E.avisosPiloto.includes(E.yo));
+const esIOS=()=>/iPhone|iPad|iPod/.test(navigator.userAgent||'') || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+const enInicio=()=>(typeof matchMedia==='function' && matchMedia('(display-mode: standalone)').matches) || navigator.standalone===true;
+const avisosActivos=()=>!!(E.avisos && E.avisos.token && E.avisos.jugador===E.yo && typeof Notification!=='undefined' && Notification.permission==='granted');
+let fbM=null;
+async function fbMensajeria(){
+  if(fbM) return fbM;
+  const app=await import(`https://www.gstatic.com/firebasejs/${FB_V}/firebase-app.js`);
+  const lib=await import(`https://www.gstatic.com/firebasejs/${FB_V}/firebase-messaging.js`);
+  if(!(await lib.isSupported())) throw new Error('este navegador no admite avisos');
+  const m=lib.getMessaging(app.initializeApp(FB_CFG));
+  // con la app abierta el aviso no salta: se enseña abajo y se refrescan los datos
+  lib.onMessage(m, p=>{ const n=(p&&p.notification)||{}; toast((n.title?n.title+' · ':'')+(n.body||'')); sincronizar(); });
+  return fbM={m,lib};
+}
+async function tokenAvisos(){
+  const reg=await navigator.serviceWorker.register('firebase-messaging-sw.js',{scope:'./'});
+  const {m,lib}=await fbMensajeria();
+  return lib.getToken(m,{vapidKey:FB_VAPID, serviceWorkerRegistration:reg});
+}
+function nombreMovil(){ const u=navigator.userAgent||''; return (esIOS()?'iPhone':/Android/.test(u)?'Android':/Mac/.test(u)?'Mac':/Windows/.test(u)?'Windows':'otro')+(enInicio()?' · app':' · navegador'); }
+const notaAvisos=t=>{ const n=$('avisosNota'); if(n) n.textContent=t; };
+async function activarAvisos(){
+  // el permiso se pide lo primero, en el mismo toque: si no, el iPhone no enseña la pregunta
+  let perm='default';
+  try{ perm=await Notification.requestPermission(); }catch(e){}
+  if(perm!=='granted'){ toast(perm==='denied'?'Has dicho que no: se cambia en los ajustes del móvil.':'Sin permiso no te puedo mandar avisos.'); pintarAvisos(); return; }
+  notaAvisos('Activando…');
+  try{
+    const token=await tokenAvisos(); if(!token) throw new Error('Firebase no ha dado dirección');
+    const prefs=(E.avisos&&E.avisos.prefs)||{completo:true,hueco:true,reto:true,duda:true};
+    aplicar(await api({accion:'avisosAlta', por:E.yo, token, prefs, disp:nombreMovil()}));
+    E.avisos={token, prefs, jugador:E.yo}; guardar(); toast('Avisos activados 🔔'); pintarAvisos();
+  }catch(e){ if(e && e.message==='pin') return errorRed(e); notaAvisos('No se han podido activar: '+((e&&e.message)||e)); }
+}
+function pintarAvisos(){
+  const c=$('avisosCont'); if(!c) return;
+  const nota='<p class="sub" id="avisosNota" style="margin:8px 0 0"></p>';
+  if(esIOS() && !enInicio()){ c.innerHTML='<p class="sub">En iPhone los avisos solo llegan con la app en la pantalla de inicio: en Safari, botón Compartir › «Añadir a pantalla de inicio». Ábrela desde ese icono y actívalos aquí.</p>'; return; }
+  if(typeof Notification==='undefined' || !('serviceWorker' in navigator)){ c.innerHTML='<p class="sub">Este navegador no admite avisos.</p>'; return; }
+  if(Notification.permission==='denied'){ c.innerHTML='<p class="sub">Los avisos están bloqueados para esta app. Se desbloquean en los ajustes del móvil (Notificaciones).</p>'; return; }
+  if(!avisosActivos()){
+    c.innerHTML=`<p class="sub" style="margin:0 0 6px">Te salta un aviso cuando:</p>${Object.values(AVISOS_TXT).map(t=>`<div class="sub" style="margin:3px 0">${t}</div>`).join('')}
+      <div class="acciones" style="margin-top:12px"><button class="btn peq" id="btnAvisosOn" type="button">🔔 Activar avisos</button></div>${nota}`;
+    $('btnAvisosOn').onclick=activarAvisos; return;
+  }
+  const pr=E.avisos.prefs||{};
+  c.innerHTML=`<p class="sub" style="margin:0 0 6px">✅ Activados. Quita los que no quieras:</p>
+    ${Object.entries(AVISOS_TXT).map(([k,t])=>`<label class="sub" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" data-aviso="${k}" ${pr[k]!==false?'checked':''}> ${t}</label>`).join('')}
+    <div class="acciones" style="margin-top:12px"><button class="btn sec peq" id="btnAvisosPrueba" type="button">Mandarme uno de prueba</button><button class="btn sec peq" id="btnAvisosOff" type="button">Desactivar</button></div>${nota}`;
+  c.querySelectorAll('[data-aviso]').forEach(x=>x.onchange=async()=>{
+    const prefs=Object.assign({},E.avisos.prefs,{[x.dataset.aviso]:x.checked});
+    try{ aplicar(await api({accion:'avisosAlta', por:E.yo, token:E.avisos.token, prefs, disp:nombreMovil()})); E.avisos.prefs=prefs; guardar(); toast('Guardado'); }
+    catch(e){ x.checked=!x.checked; errorRed(e); }
+  });
+  $('btnAvisosPrueba').onclick=async()=>{
+    notaAvisos('Mandando…');
+    try{ const j=await api({accion:'avisosPrueba', por:E.yo}); aplicar(j); const a=j.aviso||{};
+      notaAvisos(a.enviados ? 'Mandado. Si tienes la app abierta sale abajo; ciérrala o bloquea el móvil para verlo saltar.'
+        : 'No ha salido. '+((a.errores||[])[0]||'Este móvil no está en la lista: desactívalos y vuelve a activarlos.')); }
+    catch(e){ notaAvisos('No ha salido: '+((e&&e.message)||e)); }
+  };
+  $('btnAvisosOff').onclick=async()=>{
+    try{ aplicar(await api({accion:'avisosBaja', por:E.yo, token:E.avisos.token})); }catch(e){ errorRed(e); return; }
+    try{ const {m,lib}=await fbMensajeria(); await lib.deleteToken(m); }catch(e){}
+    E.avisos=null; guardar(); toast('Avisos desactivados'); pintarAvisos();
+  };
+}
+/** Al abrir la app: si los avisos están puestos, se comprueba que la dirección del móvil no ha cambiado
+    (Firebase la renueva a veces) y se deja escuchando los que lleguen con la app abierta. */
+async function refrescarAvisos(){
+  if(!avisosDisponibles() || !avisosActivos() || !('serviceWorker' in navigator)) return;
+  try{
+    const token=await tokenAvisos();
+    if(token && token!==E.avisos.token){ aplicar(await api({accion:'avisosAlta', por:E.yo, token, prefs:E.avisos.prefs, disp:nombreMovil()})); E.avisos.token=token; guardar(); }
+  }catch(e){}
+}
+/** «No soy yo»: este móvil deja de recibir los avisos de quien se va. */
+function olvidarAvisos(){
+  if(!E.avisos) return;
+  const t=E.avisos.token; E.avisos=null; guardar();
+  if(t && !DEMO) api({accion:'avisosBaja', por:E.yo, token:t}).catch(()=>{});
 }
 
 /* ============ NAVEGACIÓN Y ENTRADA ============ */
@@ -2311,7 +2405,7 @@ function entrada(){
 }
 
 /* ---- PIN de cada jugador (03-12-2026): cada uno entra solo con el suyo; el móvil lo recuerda ---- */
-function entrarComo(){ sel=[]; $('entrada').classList.add('oculto'); $('app').classList.remove('oculto'); pintarCabecera(); verFicha(E.yo); portadaAlEntrar(); traerCaras(); }
+function entrarComo(){ sel=[]; $('entrada').classList.add('oculto'); $('app').classList.remove('oculto'); pintarCabecera(); verFicha(E.yo); portadaAlEntrar(); traerCaras(); refrescarAvisos(); }
 function pantallaPin(id, alArrancar){
   $('entrada').classList.remove('oculto'); $('app').classList.add('oculto');
   const j=(E.jugadores||[]).find(x=>x.id===id); if(!j){ E.yo=null; E.pin=null; guardar(); entrada(); return; }
