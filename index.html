@@ -668,6 +668,8 @@ function cara(m,p){ const enA=m.a.includes(p), w=ganador(m); return {comp:(enA?m
 /** Mismo criterio que la hoja: confirma alguien de la otra pareja de quien lo apuntó. */
 const PLAZO_RECLAMAR=24*3600*1000; // David, 03-12-2026: 24 h para rectificar
 /** Recién apuntado: ya cuenta, pero la otra pareja tiene 24 h para decir «No fue así». */
+/** 09-12-2026: quien lo apuntó puede cambiar el marcador durante las 24 h primeras. */
+const puedeCambiar = m => !!E.yo && E.yo===m.por && (m.origen||'partido')==='partido' && !m.pts && m.estado!=='rechazado' && !m.disputa && Date.now()-t(m.creado||m.fecha) < PLAZO_RECLAMAR;
 const esProvisional = m => m.estado==='ok' && (m.origen||'partido')==='partido' && !m.confirmado_por && Date.now()-t(m.creado||m.fecha) < PLAZO_RECLAMAR;
 /** En duda (04-12-2026): la otra pareja ya no quita un partido, dice cómo fue y queda en duda contando como se apuntó. */
 const esAdmin = q => !!q && (E.admins||[]).includes(q);
@@ -692,6 +694,7 @@ function textoMovimiento(m){
     case 'quitado': return `🗑️ Quitado: ${q} aceptó lo que dijo ${de}${v.motivo?` («${esc(v.motivo)}»)`:''}`;
     case 'decidido': return `⚖️ Decidió ${q}: ${v.vale==='original'?'vale como se apuntó':v.vale==='correccion'?`vale la versión de ${de}${v.antes?` (antes ${esc(v.antes)})`:''}`:'se quita'}`;
     case 'recuperado': return `↩️ Lo recuperó ${q}`;
+    case 'cambiado': return `✏️ ${q} cambió el resultado${v.antes?` (antes ${esc(v.antes)})`:''}`;
   }
   return '';
 }
@@ -817,10 +820,11 @@ function htmlPartido(m,d,pend,enHoja){
     const otros=[...m.a,...m.b].filter(p=>puedeResolver(m,p)).map(p=>esc(nom(p))).join(' o ');
     const prov=esProvisional(m), hasta=new Date(t(m.creado||m.fecha)+PLAZO_RECLAMAR).toLocaleString('es-ES',{weekday:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
     if(puedeResolver(m,E.yo)) acc=`<div class="acciones"><button class="btn peq" data-confirmar="${esc(m.id)}">✔ ${prov?'Está bien':'Confirmar'}</button><button class="btn sec peq" data-corregir="${esc(m.id)}">No fue así</button></div>`;
-    else if(E.yo && E.yo===m.por) acc=`<div class="acciones">${prov?`<a class="btn peq" href="${avisoWhatsApp(m)}" target="_blank" rel="noopener">📲 Avisar por WhatsApp</a>`:''}<button class="btn sec peq" data-rechazar="${esc(m.id)}">Retirar</button></div>`;
+    else if(E.yo && E.yo===m.por) acc=`<div class="acciones">${prov?`<a class="btn peq" href="${avisoWhatsApp(m)}" target="_blank" rel="noopener">📲 Avisar por WhatsApp</a>`:''}${puedeCambiar(m)?`<button class="btn sec peq" data-cambiar="${esc(m.id)}">✏️ Cambiar resultado</button>`:''}<button class="btn sec peq" data-rechazar="${esc(m.id)}">Retirar</button></div>`;
     acc+= prov ? `<div class="sub" style="margin-top:6px;font-size:12px">Lo apuntó ${esc(nom(m.por))}. Ya cuenta. ${otros||'La otra pareja'} puede${otros.includes(' o ')?'n':''} decir «No fue así» hasta el ${hasta}.</div>`
                : `<div class="sub" style="margin-top:6px;font-size:12px">Lo apuntó ${esc(nom(m.por))}. Lo confirma ${otros||'alguien de la otra pareja'}.</div>`;
   }
+  else if(!enHoja && puedeCambiar(m) && m.confirmado_por) acc=`<div class="acciones"><button class="btn sec peq" data-cambiar="${esc(m.id)}">✏️ Cambiar resultado</button></div>`; // ya confirmado, pero dentro de las 24 h
   const dTxt = m.amistoso ? `<span>🤝 amistoso · no cuenta${m.inacabado?' · sin terminar':''}</span>` : d!=null ? `<span>${d>=0?'+':'−'}${Math.abs(d)} pts${m.origen==='americano'?' · americano':m.origen==='torneo'?' · torneo':''}${m.inacabado?' · sin terminar':''}</span>` : (m.inacabado?'<span>sin terminar</span>':'');
   let cron='';
   if(!enHoja){
@@ -830,7 +834,7 @@ function htmlPartido(m,d,pend,enHoja){
   }
   const po=textoPorraPartido(m); if(po) cron+=`<div class="sub" style="margin-top:4px;font-size:12.5px">${esc(po)}</div>`;
   if(m.disputa && m.estado!=='rechazado') cron=`<div class="duda">⚠️ <b>En duda.</b> ${textoDuda(m.disputa)} Mientras, cuenta como se apuntó.</div>`+cron;
-  else if(m.movimiento && ['corregido','decidido','recuperado','sinQueja'].includes(m.movimiento.que)) cron+=`<div class="rastro">${textoMovimiento(m)}</div>`;
+  else if(m.movimiento && ['corregido','decidido','recuperado','sinQueja','cambiado'].includes(m.movimiento.que)) cron+=`<div class="rastro">${textoMovimiento(m)}</div>`;
   return `<div class="partido ${pend?'pend':''}${m.disputa&&m.estado!=='rechazado'?' endu':''}"${enHoja?'':` data-partido="${esc(m.id)}"`}>${eq(m.a,0)}${eq(m.b,1)}<div class="meta"><span>${fecha}</span>${dTxt}</div>${cron}${acc}</div>`;
 }
 
@@ -907,6 +911,7 @@ document.addEventListener('click',ev=>{
   if(r){ const id=r.dataset.rechazar; r.disabled=true;
     enviar({accion:'rechazar',id,por:E.yo}, ()=>{const m=E.partidos.find(x=>x.id===id); m.estado='rechazado'; m.confirmado_por=E.yo; delete m.disputa; m.movimiento={que:'retirado',por:E.yo,cuando:new Date().toISOString()};}, 'Retirado. Si hace falta, apúntalo otra vez bien.', true); }
   const co=ev.target.closest('[data-corregir]'); if(co) abrirCorregir(co.dataset.corregir);
+  const cb=ev.target.closest('[data-cambiar]'); if(cb) abrirCambiar(cb.dataset.cambiar);
   const ac=ev.target.closest('[data-aceptar]');
   if(ac){ const id=ac.dataset.aceptar, m=E.partidos.find(x=>x.id===id); if(!m||!m.disputa) return; ac.disabled=true;
     enviar({accion:'aceptarCorreccion',id,por:E.yo}, ()=>aplicarCorreccionLocal(m,{que:m.disputa.sets?'corregido':'quitado'}),
@@ -960,6 +965,50 @@ function pintarCorregir(m){
     const ok=await enviar(cuerpo, ()=>{ m.disputa=Object.assign({por:E.yo,motivo:motivo||(setsTxt?'':'No fue así'),cuando:new Date().toISOString()}, setsTxt?{sets:setsTxt}:{}, setsTxt&&cInac?{inacabado:true}:{}); },
       `Mandado. Queda en duda hasta que ${nom(m.por)} o su pareja lo acepten.`);
     if(ok) cerrarPartido(); else if($('btnCorregir')){ $('btnCorregir').disabled=false; $('btnCorregir').textContent='Mandar'; }
+  };
+}
+/** «✏️ Cambiar resultado» (09-12-2026): quien lo apuntó lo arregla en las 24 h primeras. Los otros tres reciben un aviso
+    y todo el grupo lo ve en Movimientos; si ya lo habían dado por bueno, lo tienen que volver a ver. */
+let kSets=[[0,0],[0,0],[0,0]], kInac=false;
+function abrirCambiar(id){
+  const m=E.partidos.find(x=>x.id===id); if(!m || !puedeCambiar(m)) return; abiertoP='cambiar';
+  kSets=[0,1,2].map(i=>(m.sets&&m.sets[i])?m.sets[i].slice():[0,0]); kInac=!!m.inacabado;
+  pintarCambiar(m);
+  $('hojaP').classList.remove('oculto');
+}
+function setsCambiados(){ return (kInac ? kSets.filter(s=>s[0]+s[1]>0) : kSets.filter(s=>s[0]!==s[1])).map(s=>[...s]); }
+function avisoCambiar(m){
+  const ss=setsCambiados();
+  if(!ss.length) return 'Pon el marcador.';
+  if(kInac) return '';
+  const aMedias=kSets.find(s=>s[0]!==s[1] && !setAcabado(s));
+  if(aMedias) return `El ${aMedias[0]}-${aMedias[1]} no es un set terminado. Si se quedó así, marca «No se terminó».`;
+  const ga=ss.filter(s=>s[0]>s[1]).length, gb=ss.length-ga;
+  if(ga===gb) return 'Vais empatados a sets: falta el tercero o marca «No se terminó».';
+  if(ss.map(s=>s.join('-')).join(' ')===marcador(m) && !m.inacabado) return 'Es el mismo marcador.';
+  return '';
+}
+function pintarCambiar(m){
+  const hasta=new Date(t(m.creado||m.fecha)+PLAZO_RECLAMAR).toLocaleString('es-ES',{weekday:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  const aviso=avisoCambiar(m);
+  $('hojaPCaja').innerHTML=`<div class="tit"><h2>✏️ Cambiar el resultado</h2><button class="cerrar" data-cerrarP aria-label="Cerrar">✕</button></div>
+    ${htmlPartido(m,null,false,true)}
+    <p class="sub" style="margin-top:8px">Lo puedes cambiar hasta el ${esc(hasta)}. Les llega un aviso a los otros tres y el grupo lo verá en Movimientos${m.confirmado_por?'; como ya lo habían dado por bueno, lo tendrán que volver a ver':''}. Si lo que estaba mal son las parejas, mejor «Retirar» y apuntarlo otra vez.</p>
+    <div class="sets" id="kSetsBox" style="margin-top:6px"><div></div><div class="cab" style="color:var(--verde)">${esc(listaNombres(m.a))}</div><div class="cab" style="color:var(--azul)">${esc(listaNombres(m.b))}</div>`+
+      kSets.map((s,i)=>`<label>Set ${i+1}${i===2?'<br><small>si hubo</small>':''}</label>`+[0,1].map(k=>`<div class="num ${k?'b':'a'}"><button data-kset="${i},${k},-1" aria-label="menos">−</button><span>${s[k]}</span><button data-kset="${i},${k},1" aria-label="más">+</button></div>`).join('')).join('')+`</div>
+    <label class="sub" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="kInac" ${kInac?'checked':''}> No se terminó</label>
+    <p class="sub" id="kAviso" style="margin:8px 0 0;color:var(--rojo,#b3261e)">${esc(aviso)}</p>
+    <button class="btn" id="btnCambiar" style="width:100%;margin-top:12px" ${aviso?'disabled':''}>Guardar el cambio</button>`;
+  $('kSetsBox').addEventListener('click',ev=>{ const b=ev.target.closest('[data-kset]'); if(!b) return; const [i,k,d]=b.dataset.kset.split(',').map(Number); kSets[i][k]=Math.max(0,Math.min(7,kSets[i][k]+d)); pintarCambiar(m); });
+  $('kInac').onchange=ev=>{ kInac=ev.target.checked; pintarCambiar(m); };
+  $('btnCambiar').onclick=async()=>{
+    if(avisoCambiar(m)) return;
+    const ss=setsCambiados(), inacabado=kInac, antes=marcador(m)+(m.inacabado?' (sin terminar)':'');
+    $('btnCambiar').disabled=true; $('btnCambiar').textContent='Guardando…';
+    const ok=await enviar({accion:'cambiarResultado',id:m.id,por:E.yo,sets:ss,inacabado:inacabado||undefined},
+      ()=>{ m.sets=ss; if(inacabado) m.inacabado=true; else delete m.inacabado; m.confirmado_por=''; m.movimiento={que:'cambiado',por:E.yo,antes,cuando:new Date().toISOString()}; },
+      'Cambiado. Les ha llegado un aviso a los otros tres.');
+    if(ok) cerrarPartido(); else if($('btnCambiar')){ $('btnCambiar').disabled=false; $('btnCambiar').textContent='Guardar el cambio'; }
   };
 }
 /** David decide un partido en duda. */
@@ -2230,7 +2279,7 @@ function pintarFicha(){
     <div class="card"><h2>🏅 Logros · ${conseguidos} de ${L.length}</h2>${htmlLogros}</div>
     <div class="card"><h2>📋 Últimos partidos</h2>${ult||'<p class="sub">Todavía no ha jugado.</p>'}</div>`;
   if(soy){
-    if(avisosDisponibles()) pintarAvisos();
+    if(avisosDisponibles()) pintarAvisosMovil();
     $('btnOtroJugador').onclick=()=>{ olvidarAvisos(); E.yo=null; E.pin=null; guardar(); entrada(); };
     $('inCara').addEventListener('change',async ev=>{
       const file=ev.target.files&&ev.target.files[0]; ev.target.value=''; if(!file) return;
@@ -2252,7 +2301,7 @@ function pintarFicha(){
 const FB_V='13.4.0', FB_VAPID='BF5SYQoYIsr25qBQma0WYG6uQI11YbKCu5AhygydBcg9ZrcntM-QdohAXgB3QiO2aYkCEMexXs8jVWQrbi6RiEk';
 const FB_CFG={apiKey:'AIzaSyCaRPN0DPQqCFfv62HY-5BMVp_eWgTpg80', authDomain:'padel-farra.firebaseapp.com', projectId:'padel-farra',
   storageBucket:'padel-farra.firebasestorage.app', messagingSenderId:'771628532877', appId:'1:771628532877:web:a7f4a3c99f5b4eb02ecec4'};
-const AVISOS_TXT={completo:'🎾 Se completa un partido tuyo', hueco:'🙋 Hay un hueco en un partido', reto:'⚔️ Te retan o contestan tu reto', duda:'🤔 Ponen en duda un resultado tuyo'};
+const AVISOS_TXT={completo:'🎾 Se completa un partido tuyo', hueco:'🙋 Hay un hueco en un partido', reto:'⚔️ Te retan o contestan tu reto', duda:'🤔 Ponen en duda o cambian un resultado tuyo'};
 const avisosDisponibles=()=>!DEMO && !!E.yo && Array.isArray(E.avisosPiloto) && (!E.avisosPiloto.length || E.avisosPiloto.includes(E.yo));
 const esIOS=()=>/iPhone|iPad|iPod/.test(navigator.userAgent||'') || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 const enInicio=()=>(typeof matchMedia==='function' && matchMedia('(display-mode: standalone)').matches) || navigator.standalone===true;
@@ -2279,16 +2328,16 @@ async function activarAvisos(){
   // el permiso se pide lo primero, en el mismo toque: si no, el iPhone no enseña la pregunta
   let perm='default';
   try{ perm=await Notification.requestPermission(); }catch(e){}
-  if(perm!=='granted'){ toast(perm==='denied'?'Has dicho que no: se cambia en los ajustes del móvil.':'Sin permiso no te puedo mandar avisos.'); pintarAvisos(); return; }
+  if(perm!=='granted'){ toast(perm==='denied'?'Has dicho que no: se cambia en los ajustes del móvil.':'Sin permiso no te puedo mandar avisos.'); pintarAvisosMovil(); return; }
   notaAvisos('Activando…');
   try{
     const token=await tokenAvisos(); if(!token) throw new Error('Firebase no ha dado dirección');
     const prefs=(E.avisos&&E.avisos.prefs)||{completo:true,hueco:true,reto:true,duda:true};
     aplicar(await api({accion:'avisosAlta', por:E.yo, token, prefs, disp:nombreMovil()}));
-    E.avisos={token, prefs, jugador:E.yo}; guardar(); toast('Avisos activados 🔔'); pintarAvisos();
+    E.avisos={token, prefs, jugador:E.yo}; guardar(); toast('Avisos activados 🔔'); pintarAvisosMovil();
   }catch(e){ if(e && e.message==='pin') return errorRed(e); notaAvisos('No se han podido activar: '+((e&&e.message)||e)); }
 }
-function pintarAvisos(){
+function pintarAvisosMovil(){
   const c=$('avisosCont'); if(!c) return;
   const nota='<p class="sub" id="avisosNota" style="margin:8px 0 0"></p>';
   if(esIOS() && !enInicio()){ c.innerHTML='<p class="sub">En iPhone los avisos solo llegan con la app en la pantalla de inicio: en Safari, botón Compartir › «Añadir a pantalla de inicio». Ábrela desde ese icono y actívalos aquí.</p>'; return; }
@@ -2318,7 +2367,7 @@ function pintarAvisos(){
   $('btnAvisosOff').onclick=async()=>{
     try{ aplicar(await api({accion:'avisosBaja', por:E.yo, token:E.avisos.token})); }catch(e){ errorRed(e); return; }
     try{ const {m,lib}=await fbMensajeria(); await lib.deleteToken(m); }catch(e){}
-    E.avisos=null; guardar(); toast('Avisos desactivados'); pintarAvisos();
+    E.avisos=null; guardar(); toast('Avisos desactivados'); pintarAvisosMovil();
   };
 }
 /** Al abrir la app: si los avisos están puestos, se comprueba que la dirección del móvil no ha cambiado
