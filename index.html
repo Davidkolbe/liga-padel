@@ -190,6 +190,7 @@ table.clas td,table.clas th{padding:6px 4px;border-bottom:1px solid var(--linea)
 table.clas th{font-size:12px;color:var(--gris);font-weight:600}
 table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
 
+#btnSugerir.conNuevas{font-weight:700}
 .toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom, 0px));transform:translateX(-50%) translateY(20px);opacity:0;
   background:var(--tinta);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;transition:.25s;z-index:50;max-width:90%;text-align:center;pointer-events:none}
 .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -486,14 +487,14 @@ async function api(cuerpo, intento=0){
 }
 function aplicar(j){
   E.partidos=j.partidos||[]; E.jugadores=j.jugadores||[]; E.cfg=j.cfg||{}; E.proximos=(j.proximos||[]).map(p=>Object.assign({},p,{sitio:String(p.sitio||'').trim(), titulo:String(p.titulo||'').trim()}));
-  E.porra=j.porra||[]; E.proxJugados=j.proxJugados||{}; E.torneos=j.torneos||[]; E.admins=j.admins||[]; E.avisosPiloto=j.avisosPiloto; E.actualizado=Date.now();
-  ponerJugadores(E.jugadores); ponerCfg(E.cfg); guardar();
+  E.porra=j.porra||[]; E.proxJugados=j.proxJugados||{}; E.torneos=j.torneos||[]; E.admins=j.admins||[]; E.sitios=j.sitios||[]; E.sugN=+j.sugerenciasN||0; E.avisosPiloto=j.avisosPiloto; E.actualizado=Date.now();
+  ponerJugadores(E.jugadores); ponerCfg(E.cfg); guardar(); pintarSugBtn();
 }
 let cargando=false;
 async function sincronizar(fresco){
   if(DEMO || !E.codigo || cargando || enVuelo) return; cargando=true; pintarEstado('Actualizando…');
   // fresco (botón ↻ Actualizar): lee la hoja de verdad, no la copia rápida
-  try{ aplicar(await api({accion:'leer', fresco:fresco||undefined})); if(!$('app').classList.contains('oculto')) pintarTodo(); }
+  try{ aplicar(await api({accion:'leer', fresco:fresco||undefined})); if(!$('app').classList.contains('oculto')){ pintarTodo(); mirarEnlace(); } }
   catch(e){ errorRed(e); }
   finally{ cargando=false; pintarEstado(); }
 }
@@ -1139,6 +1140,7 @@ function pintarProximos(){
     if(!pasado && !reto && estoy) acc+=`<button class="btn sec peq" data-prox-sale="${esc(p.id)}">Me salgo</button>`;
     if(!pasado) acc+=`<button class="btn sec peq" data-prox-cal="${esc(p.id)}">📅 Al calendario</button>`;
     if(!pasado) acc+=`<a class="btn sec peq" href="https://wa.me/?text=${encodeURIComponent(textoAvisoProx(p))}" target="_blank" rel="noopener">📲 Avisar</a>`;
+    if(!pasado && puedeEditarProx(p)) acc+=`<button class="btn sec peq" data-prox-edit="${esc(p.id)}">✏️ Cambiar</button>`;
     if(E.yo && E.yo===p.por) acc+=`<button class="btn sec peq" data-prox-borra="${esc(p.id)}">Borrar</button>`;
     const quien = reto && par ? `<div class="quien"><b>${esc(listaNombres(par[0]))}</b> retan a <b>${esc(listaNombres(par[1]))}</b> ${espera?`<span class="falta">· esperando a que ${esc(par[1].map(nom).join(' o '))} acepte</span>`:'<span class="sub">· reto aceptado 🔥</span>'}</div>`
       : `<div class="quien">${p.jugadores.map(x=>esc(nom(x))).join(', ')||'—'} ${f? `<span class="falta">· ${f===1?'falta uno':'faltan '+f}</span>` : '<span class="sub">· completo ✅</span>'}</div>`
@@ -1205,6 +1207,7 @@ function htmlTorneoProx(p, ahora){
   if(abierto && estoy && !conPareja) acc+=`<button class="btn sec peq" data-tocon="${esc(p.id)}">👥 Poner pareja</button>`;
   if(abierto && estoy) acc+=`<button class="btn sec peq" data-prox-sale="${esc(p.id)}">Me borro</button>`;
   if(abierto) acc+=`<button class="btn sec peq" data-prox-cal="${esc(p.id)}">📅 Al calendario</button><a class="btn sec peq" href="https://wa.me/?text=${encodeURIComponent(textoAvisoProx(p))}" target="_blank" rel="noopener">📲 Invitar</a>`;
+  if(abierto && puedeEditarProx(p)) acc+=`<button class="btn sec peq" data-prox-edit="${esc(p.id)}">✏️ Cambiar</button>`;
   if(E.yo && E.yo===p.por) acc+=`<button class="btn sec peq" data-prox-borra="${esc(p.id)}">Borrar</button>`;
   const parejas=r.dentro.filter(u=>u.length===2).length, solos=r.dentro.filter(u=>u.length===1).length;
   const estado = `${parejas} pareja${parejas===1?'':'s'}${solos?` y ${solos} suelto${solos>1?'s':''}`:''} de ${p.plazas} · ${r.libres?`<span class="falta">quedan ${r.libres} sitio${r.libres>1?'s':''}</span>`:'<span class="sub">completo ✅</span>'}`;
@@ -1260,6 +1263,7 @@ function htmlQuedada(p, ahora){
   if(!pasado && E.yo && !estoy) acc+=`<button class="btn peq" data-prox-entra="${esc(p.id)}">🙋 Me apunto</button>`;
   if(!pasado && estoy) acc+=`<button class="btn sec peq" data-prox-sale="${esc(p.id)}">Me borro</button>`;
   if(!pasado) acc+=`<button class="btn sec peq" data-prox-cal="${esc(p.id)}">📅 Al calendario</button><a class="btn sec peq" href="https://wa.me/?text=${encodeURIComponent(textoAvisoProx(p))}" target="_blank" rel="noopener">📲 Avisar</a>`;
+  if(!pasado && puedeEditarProx(p)) acc+=`<button class="btn sec peq" data-prox-edit="${esc(p.id)}">✏️ Cambiar</button>`;
   if(E.yo && E.yo===p.por) acc+=`<button class="btn sec peq" data-prox-borra="${esc(p.id)}">Borrar</button>`;
   return `<div class="prox quedada"><div class="cuando">🍻 ${esc(p.titulo||'Quedada')}</div>
     <div class="sub" style="margin-top:2px">${esc(fechaProx(p.cuando))}${p.sitio?' · '+esc(p.sitio):''}</div>
@@ -1267,9 +1271,10 @@ function htmlQuedada(p, ahora){
     ${acc?`<div class="acciones">${acc}</div>`:''}</div>`;
 }
 document.addEventListener('click',ev=>{
-  const b=ev.target.closest('[data-prox-entra],[data-prox-sale],[data-prox-borra],[data-prox-res],[data-prox-cal],[data-prox-par],[data-porra],[data-reto-si],[data-reto-no]'); if(!b) return;
-  const d=b.dataset, id=d.proxEntra||d.proxSale||d.proxBorra||d.proxRes||d.proxCal||d.proxPar||d.porra||d.retoSi||d.retoNo, p=(E.proximos||[]).find(x=>x.id===id); if(!p) return;
+  const b=ev.target.closest('[data-prox-entra],[data-prox-sale],[data-prox-borra],[data-prox-res],[data-prox-cal],[data-prox-par],[data-prox-edit],[data-porra],[data-reto-si],[data-reto-no]'); if(!b) return;
+  const d=b.dataset, id=d.proxEntra||d.proxSale||d.proxBorra||d.proxRes||d.proxCal||d.proxPar||d.proxEdit||d.porra||d.retoSi||d.retoNo, p=(E.proximos||[]).find(x=>x.id===id); if(!p) return;
   if(d.proxCal){ alCalendario(p); return; }
+  if(d.proxEdit){ abrirEditarProx(p); return; }
   if(d.proxPar){ abrirParejas(p); return; }
   if(d.proxRes){ const eq=p.parejas?{a:p.parejas[0],b:p.parejas[1]}:parejasIgualadas(p.jugadores); apProximo=id; sel=eq?[...eq.a,...eq.b]:p.jugadores.slice(0,4); sets=[[0,0],[0,0],[0,0]]; inac=false; amis=false; ver('apuntar'); apProximo=id;
     if(!p.parejas) toast('Comprueba las parejas: los dos primeros que tocas van juntos. Si no es así, toca los nombres para cambiarlas.'); return; }
@@ -1297,6 +1302,51 @@ function alCalendario(p){
   try{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar'})); a.download=(torneo?'torneo-padel':quedada?'quedada':'partido-padel')+'.ics'; document.body.appendChild(a); a.click(); a.remove();
     toast('Ábrelo y dale a «Añadir al calendario».'); }catch(e){ toast('No he podido crear el evento.'); }
 }
+/* ---- Sitios y cambiar una convocatoria (10-12-2026, sugerencia de Rafa) ---- */
+/** Los sitios de siempre para tocarlos en vez de escribirlos; si no está, se escribe. */
+function sitiosLista(){
+  if((E.sitios||[]).length) return E.sitios;
+  const v={}; (E.proximos||[]).forEach(p=>{ if(p.sitio) v[p.sitio]=1; }); return Object.keys(v);
+}
+function htmlSitios(idInput, valor){
+  const l=sitiosLista();
+  return `<label class="sub" style="display:block;margin-top:8px">Dónde${l.length?' (toca uno o escribe otro)':' (si quieres)'}<br><input type="text" id="${idInput}" maxlength="40" value="${esc(valor||'')}" placeholder="Por ejemplo: el club, pista 3" style="width:100%"></label>
+    ${l.length?`<div class="chips" id="${idInput}Chips" style="margin-top:6px">${l.map(x=>`<button type="button" class="chip ${x===valor?'a':''}" data-sitio="${esc(x)}">📍 ${esc(x)}</button>`).join('')}</div>`:''}`;
+}
+function activarSitios(idInput){
+  const caja=$(idInput+'Chips'), inp=$(idInput); if(!caja||!inp) return;
+  const marcar=()=>caja.querySelectorAll('[data-sitio]').forEach(c=>c.classList.toggle('a',c.dataset.sitio===inp.value.trim()));
+  caja.onclick=ev=>{ const c=ev.target.closest('[data-sitio]'); if(!c) return; inp.value = inp.value.trim()===c.dataset.sitio ? '' : c.dataset.sitio; marcar(); };
+  inp.addEventListener('input',marcar);
+}
+const puedeEditarProx = p => !!E.yo && (E.yo===p.por || esAdmin(E.yo)) && new Date(p.cuando).getTime()>Date.now();
+function abrirEditarProx(p){
+  if(!puedeEditarProx(p)) return;
+  abiertoP='editarProx';
+  const dia=String(p.cuando).slice(0,10), hora=String(p.cuando).slice(11,16);
+  const que = p.tipo==='quedada' ? '🍻 '+(p.titulo||'Quedada') : p.tipo==='torneo' ? '🏆 '+(p.titulo||'Torneo') : p.tipo==='reto' ? '⚔️ El reto' : '🎾 El partido';
+  $('hojaPCaja').innerHTML=`<div class="tit"><h2>✏️ Cambiar día, hora o sitio</h2><button class="cerrar" data-cerrarP aria-label="Cerrar">✕</button></div>
+    <p class="sub" style="margin-top:0">${esc(que)} · ahora: ${esc(fechaProx(p.cuando))}${p.sitio?' · '+esc(p.sitio):''}</p>
+    <div class="fila2" style="margin-top:0"><label class="sub">Día<br><input type="date" id="edDia" value="${esc(dia)}"></label>
+    <label class="sub">Hora<br><input type="time" id="edHora" value="${esc(hora)}" step="900"></label></div>
+    ${htmlSitios('edSitio',p.sitio||'')}
+    <p class="sub" style="margin:10px 0 0">${p.jugadores.filter(x=>x!==E.yo).length?'A los apuntados les llega un aviso al móvil con el cambio. ':''}Los apuntados, las parejas y la porra no cambian.</p>
+    <p class="sub" id="edNota" style="margin:8px 0 0;color:var(--rojo)"></p>
+    <button class="btn" id="btnEditarProx" style="width:100%;margin-top:12px">Guardar el cambio</button>`;
+  $('hojaP').classList.remove('oculto');
+  activarSitios('edSitio');
+  $('btnEditarProx').onclick=async()=>{
+    const d=$('edDia').value, h=$('edHora').value, sitio=$('edSitio').value.trim();
+    if(!d||!h){ $('edNota').textContent='Pon el día y la hora.'; return; }
+    const cuando=d+'T'+h;
+    if(new Date(cuando).getTime()<Date.now()){ $('edNota').textContent='Esa hora ya ha pasado.'; return; }
+    if(cuando===p.cuando && sitio===(p.sitio||'')){ $('edNota').textContent='No has cambiado nada.'; return; }
+    $('btnEditarProx').disabled=true; $('btnEditarProx').textContent='Guardando…';
+    const ok=await enviar({accion:'editarProximo',id:p.id,cuando,sitio,por:E.yo}, ()=>{ p.cuando=cuando; p.sitio=sitio; },
+      'Cambiado ✏️ Si quieres, dale a «📲 Avisar» para contarlo en el grupo.');
+    if(ok) cerrarPartido(); else if($('btnEditarProx')){ $('btnEditarProx').disabled=false; $('btnEditarProx').textContent='Guardar el cambio'; }
+  };
+}
 function abrirOrganizar(){
   if(!E.yo){ toast('Primero elige quién eres'); return; }
   abiertoP='organizar'; let jug=[E.yo], tipo='partido', parOp=null; // parOp: qué parejas se eligen al crear (04-12-2026)
@@ -1307,7 +1357,7 @@ function abrirOrganizar(){
     <label class="sub oculto" id="proxTitLbl" style="display:block;margin-bottom:8px">Qué es<br><input type="text" id="proxTitulo" maxlength="40" placeholder="Por ejemplo: farrita después del torneo" style="width:100%"></label>
     <div class="fila2" style="margin-top:0"><label class="sub">Día<br><input type="date" id="proxDia" value="${iso(sab)}" min="${iso(hoy)}"></label>
     <label class="sub">Hora<br><input type="time" id="proxHora" value="" step="900"></label></div>
-    <label class="sub" style="display:block;margin-top:8px">Dónde (si quieres)<br><input type="text" id="proxSitio" maxlength="40" placeholder="Por ejemplo: el club, pista 3" style="width:100%"></label>
+    ${htmlSitios('proxSitio','')}
     <div class="oculto" id="proxTorneoBox" style="margin-top:8px"><label class="sub">Parejas como mucho <select id="proxPlazas">${Array.from({length:22},(_,k)=>k+3).map(n=>`<option ${n===8?'selected':''}>${n}</option>`).join('')}</select></label>
       <label class="sub" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="proxYoJuego" checked> Yo también juego</label></div>
     <p class="sub" id="proxQuienTxt" style="margin:12px 0 6px">Quién juega (hasta 4; los huecos los cubre quien se apunte):</p>
@@ -1316,6 +1366,7 @@ function abrirOrganizar(){
     <div id="proxParBox"></div>
     <button class="btn" id="btnCrearProx" style="width:100%;margin-top:12px">Guardar</button>`;
   $('hojaP').classList.remove('oculto');
+  activarSitios('proxSitio');
   const chips=()=>{
     if(tipo==='torneo'){ const yoJ=$('proxYoJuego').checked, par=jug[1];
       $('proxChips').innerHTML=yoJ ? activos().filter(j=>j.id!==E.yo).map(j=>`<button class="chip ${j.id===par?'a':''}" data-pj="${esc(j.id)}">${esc(j.n)}</button>`).join('') : '';
@@ -2410,17 +2461,47 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>ver(b.dataset.v
 $('btnActualizar').onclick=()=>sincronizar(true);
 $('btnSugerir').onclick=()=>abrirSugerencias();
 /* ---- sugerencias: van a una pestaña de la hoja que solo ve David ---- */
+/* 10-12-2026, David: «que me salten y las pueda leer… sin que te la tenga que pedir a ti». Él las ve aquí mismo
+   (con su PIN; a los demás solo les llega el número), el botón le marca las nuevas y el aviso del móvil abre la lista. */
+const sugVistas = () => +(localStorage.getItem('padel_sug_vistas')||0);
+function pintarSugBtn(){
+  const b=$('btnSugerir'); if(!b) return;
+  const n = esAdmin(E.yo) ? Math.max(0,(E.sugN||0)-sugVistas()) : 0;
+  b.textContent = n ? `💡 Sugerencias (${n} nueva${n>1?'s':''})` : '💡 Sugerencias';
+  b.classList.toggle('conNuevas', n>0);
+}
+/** Si se ha entrado tocando el aviso de una sugerencia (enlace …#sugerencias), se abre la lista. */
+function mirarEnlace(){
+  if(location.hash!=='#sugerencias') return;
+  try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
+  if(esAdmin(E.yo) && !abiertoP) abrirSugerencias();
+}
+window.addEventListener('hashchange',mirarEnlace);
+const fechaSug = f => { const d=new Date(f); return isNaN(d) ? String(f) : d.toLocaleDateString('es-ES',{day:'numeric',month:'short'})+' · '+d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}); };
+async function cargarSugerencias(){
+  const caja=$('sugLista'); if(!caja) return;
+  try{
+    const j=await api({accion:'verSugerencias',por:E.yo}), l=j.sugerencias||[], antes=sugVistas(), nuevas=Math.max(0,l.length-antes);
+    if(!$('sugLista')) return;
+    caja.innerHTML = l.length ? l.map((x,i)=>`<div class="prox" style="margin-top:8px"><div class="cuando">${i<nuevas?'🆕 ':''}${esc(x.nombre||nom(x.quien))} <span class="sub">· ${esc(fechaSug(x.fecha))}</span></div>
+        <div style="white-space:pre-wrap;margin-top:4px">${esc(x.texto)}</div></div>`).join('') : '<p class="sub">Todavía no ha llegado ninguna.</p>';
+    localStorage.setItem('padel_sug_vistas', String(Math.max(E.sugN||0, l.length))); pintarSugBtn();
+  }catch(e){ caja.innerHTML=`<p class="sub">No he podido traerlas (${esc(e.message)}). Prueba otra vez.</p>`; }
+}
 function abrirSugerencias(){
   abiertoP='sugerencias';
-  let h=`<div class="tit"><h2>💡 Sugerencias</h2><button class="cerrar" data-cerrarP aria-label="Cerrar">✕</button></div>
-    <p class="sub" style="margin-top:0">¿Qué le falta a la app o qué cambiarías? Lo lee David.</p>`;
+  const admin=esAdmin(E.yo);
+  let h=`<div class="tit"><h2>💡 Sugerencias</h2><button class="cerrar" data-cerrarP aria-label="Cerrar">✕</button></div>`
+    + (admin ? `<h3 style="margin:0">📬 Las que han llegado</h3><div id="sugLista"><p class="sub">Cargando…</p></div><h3 style="margin:16px 0 0">✍️ Mandar una</h3>` : '')
+    + `<p class="sub" style="margin-top:${admin?'4px':'0'}">¿Qué le falta a la app o qué cambiarías? Lo lee David.</p>`;
   if(!E.yo) h+=`<p class="sub" style="margin-top:12px">Para mandar una, primero elige quién eres (arriba, en «Elegir»).</p>`;
   else h+=`<textarea id="txtSug" maxlength="500" placeholder="Por ejemplo: que se pueda elegir el día del partido…"></textarea>
     <div class="sub" id="cuentaSug" style="text-align:right">0 / 500</div>
     <button class="btn" id="btnEnviarSug" style="width:100%;margin-top:10px" disabled>Enviar</button>`;
   $('hojaPCaja').innerHTML=h; $('hojaP').classList.remove('oculto');
+  if(admin) cargarSugerencias();
   if(!E.yo) return;
-  const t=$('txtSug'); t.focus();
+  const t=$('txtSug'); if(!admin) t.focus();
   t.addEventListener('input',()=>{ $('cuentaSug').textContent=t.value.length+' / 500'; $('btnEnviarSug').disabled=t.value.trim().length<3; });
   $('btnEnviarSug').onclick=async()=>{
     const texto=t.value.trim(); if(texto.length<3) return;
