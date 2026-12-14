@@ -184,6 +184,7 @@ nav button.apuntar .i{background:var(--verde);color:var(--bola);width:44px;heigh
 .campeon .copa{font-size:40px;line-height:1}
 .campeon b{display:block;font:800 30px/1.1 var(--marcador);margin-top:6px}
 .amp input{width:64px;font:800 20px var(--marcador);text-align:center;border:1.5px solid var(--linea);border-radius:9px;padding:6px 0;color:var(--tinta);background:#fff}
+.amp .res{width:64px;text-align:center;font:800 20px var(--marcador);color:var(--tinta)}
 .amp .otro{width:64px;text-align:center;font:800 20px var(--marcador);color:var(--azul)}
 table.clas{width:100%;border-collapse:collapse;font-size:14px}
 table.clas td,table.clas th{padding:6px 4px;border-bottom:1px solid var(--linea);text-align:left}
@@ -228,6 +229,13 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
 <section id="entrada" class="entrada oculto"><div class="dentro" id="entradaDentro"></div></section>
 <div id="portada" class="portada oculto" role="dialog" aria-label="Foto de la semana"></div>
 <div id="hojaP" class="hojaP oculto" role="dialog" aria-modal="true" aria-label="Partido"><div class="caja" id="hojaPCaja"></div></div>
+
+<!-- 14-12-2026: enlace de solo ver un torneo (…#ver=XXXX), sin código ni PIN -->
+<div class="app oculto" id="visor">
+  <header><h1 id="visorTitulo">🏅 Torneo</h1><div class="temporada" id="visorSub">PÁDEL FARRA</div></header>
+  <div class="estado vivo"><span id="visorEstado"></span><span style="display:flex;gap:14px"><button id="visorActualizar">↻ Actualizar</button></span></div>
+  <main id="visorMain"></main>
+</div>
 
 <div class="app oculto" id="app">
   <header>
@@ -367,10 +375,11 @@ table.clas td.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:7
     </section>
 
     <section id="v-torneo" class="oculto">
+      <div id="toLista"></div>
       <div class="card" id="toConfig">
         <h2>🏅 Torneo</h2>
         <label class="nombreTo" for="toNombre">Nombre del torneo (si queréis)<input id="toNombre" maxlength="40" placeholder="Ej.: Torneo de Navidad" autocomplete="off"></label>
-        <p class="sub" style="margin:-4px 0 10px">Primero grupos y después cuadro. Se juega en un día y lo lleva el móvil de quien organiza. Con las pistas y el tiempo que tengáis, la app propone el formato y monta el horario.</p>
+        <p class="sub" style="margin:-4px 0 10px">Primero grupos y después cuadro. Se juega en un día y lo lleva el móvil de quien organiza. Cada resultado se guarda en la hoja y el torneo tiene un enlace para que cualquiera lo siga. Con las pistas y el tiempo que tengáis, la app propone el formato y monta el horario.</p>
         <div class="plan">
           <label for="toPistas">Pistas<select id="toPistas"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
           <label for="toMin">Minutos por partido (con el cambio)<select id="toMin"><option>15</option><option>20</option><option>25</option><option>30</option><option>35</option><option>40</option><option>45</option><option>50</option><option>60</option></select></label>
@@ -487,7 +496,7 @@ async function api(cuerpo, intento=0){
 }
 function aplicar(j){
   E.partidos=j.partidos||[]; E.jugadores=j.jugadores||[]; E.cfg=j.cfg||{}; E.proximos=(j.proximos||[]).map(p=>Object.assign({},p,{sitio:String(p.sitio||'').trim(), titulo:String(p.titulo||'').trim()}));
-  E.porra=j.porra||[]; E.proxJugados=j.proxJugados||{}; E.torneos=j.torneos||[]; E.admins=j.admins||[]; E.sitios=j.sitios||[]; E.sugN=+j.sugerenciasN||0; E.avisosPiloto=j.avisosPiloto; E.actualizado=Date.now();
+  E.porra=j.porra||[]; E.proxJugados=j.proxJugados||{}; E.torneos=j.torneos||[]; E.admins=j.admins||[]; E.sitios=j.sitios||[]; E.sugN=+j.sugerenciasN||0; E.avisosPiloto=j.avisosPiloto; E.vivos=j.vivos||[]; E.actualizado=Date.now();
   ponerJugadores(E.jugadores); ponerCfg(E.cfg); guardar(); pintarSugBtn();
 }
 let cargando=false;
@@ -1242,8 +1251,8 @@ function abrirConPareja(p){
 /** El día del torneo: abre la pantalla de Torneo con el nombre, la hora y los apuntados ya puestos. */
 let toProx=null;
 function montarConvocatoria(p){
-  if(E.torneo && !E.torneo.enviado){ toast('Ya hay un torneo a medias en este móvil: termínalo o descártalo antes.'); ver('torneo'); return; }
-  E.torneo=null;
+  if(E.torneo && !E.torneo.enviado) toast('El torneo que tenías a medias sigue guardado: está arriba, en «Torneos en marcha».');
+  aparcarTorneo(); // 14-12-2026: puede haber varios a la vez
   const r=inscripcionTo(p), pares=r.dentro.filter(u=>u.length===2), solos=r.dentro.filter(u=>u.length===1).flat();
   toProx=p.id; toFormato=null; toSorteo=null;
   if(pares.length){ toModo='manual'; const s=solos.length>=2 ? sortearParejas(solos.length%2?solos.slice(0,-1):solos).flat().concat(solos.length%2?solos.slice(-1):[]) : solos; toSel=[...pares.flat(), ...s]; }
@@ -1999,10 +2008,14 @@ function pintarConfigTorneo(){
 }
 function pintarTorneo(){
   const T=E.torneo;
+  pintarListaTorneos();
   $('toConfig').classList.toggle('oculto',!!T);
   if(!T){ pintarConfigTorneo(); return; }
   if(!T.plan) T.plan={pistas:2, inicio:'10:00', fin:'13:00', min:25};
   let h=T.nombre?`<h2 style="margin:4px 4px 10px">🏅 ${esc(T.nombre)}</h2>`:'';
+  if(!DEMO) h+=`<div class="card"><div class="acciones" style="margin-top:0"><button class="btn peq" id="toCompartir">🔗 Enlace para seguirlo</button></div>
+    <p class="sub" id="toSubida" style="margin:8px 0 0">${textoSubida(T)}</p></div>`;
+  if(!DEMO && (!T.subido || T.pendiente)) subirVivo(T); // también el que ya estaba a medias antes de esta versión
   if(T.fase!=='fin'){
     const {ahora,sig}=enPista(T);
     h+=`<div class="card"><h2>📍 Ahora en pista</h2>
@@ -2056,15 +2069,16 @@ $('toJuego').addEventListener('change',ev=>{ const i=ev.target.closest('input[da
   const m = tipo==='g' ? T.grupos[+x].partidos[+y] : tipo==='c' ? T.cuadro[+x][+y] : T.conso[+x][+y];
   m[lado==='a'?'ga':'gb']=v;
   if(tipo==='c') avanzarRondas(T,'cuadro'); if(tipo==='k') avanzarRondas(T,'conso');
-  guardar(); pintarTorneo(); });
+  guardar(); pintarTorneo(); subirVivo(T); });
 $('toJuego').addEventListener('click',async ev=>{
   const T=E.torneo; if(!T) return;
   if(ev.target.id==='toCuadro'){
-    if(T.grupos.length===1 && T.plan.elim==='no'){ T.cuadro=[]; T.fase='fin'; guardar(); pintarTorneo(); return; } // sin eliminatoria: gana el primero
+    if(T.grupos.length===1 && T.plan.elim==='no'){ T.cuadro=[]; T.fase='fin'; guardar(); pintarTorneo(); subirVivo(T); return; } // sin eliminatoria: gana el primero
     const r0=primeraRonda(T), desde=Math.max(...T.grupos.flatMap(g=>g.partidos).map(m=>m.turno??0))+1;
     programar(T,r0,desde); T.cuadro=[r0];
     if(T.plan.conso){ const c0=primeraConso(T,r0); if(c0){ programar(T,c0,desde); T.conso=[c0]; } }
-    T.fase='cuadro'; guardar(); pintarTorneo(); }
+    T.fase='cuadro'; guardar(); pintarTorneo(); subirVivo(T); }
+  if(ev.target.id==='toCompartir') compartirTorneo(T, ev.target);
   if(ev.target.id==='toEnviar'){ ev.target.disabled=true;
     const ms=todosPartidos(T).filter(hecho).map(m=>({a:T.parejas[m.a],b:T.parejas[m.b],ga:m.ga,gb:m.gb})).filter(m=>![...m.a,...m.b].some(esInvitado));
     const resumen=resumenTorneo(T); // aunque todos los partidos tengan invitados, el torneo queda en la vitrina
@@ -2072,10 +2086,91 @@ $('toJuego').addEventListener('click',async ev=>{
       ()=>{ if(T.prox) E.proximos=(E.proximos||[]).filter(x=>x.id!==T.prox); const base=Date.now(); ms.forEach((m,i)=>E.partidos.push({id:T.id+'_'+i,fecha:new Date(base-3600000+i*60000).toISOString(),a:m.a,b:m.b,sets:[[m.ga,m.gb]],estado:'ok',por:E.yo,origen:'torneo'}));
             (E.torneos=E.torneos||[]).push({id:T.id,fecha:new Date().toISOString(),tipo:'torneo',datos:resumen,por:E.yo}); },
       ms.length ? '¡Torneo al ranking y a la vitrina! Mira cómo se ha movido.' : 'Torneo guardado en la vitrina. Sus partidos tenían invitados y no cuentan para el ranking.');
-    if(ok){ T.enviado=true; guardar(); pintarTorneo(); } else ev.target.disabled=false; }
+    if(ok){ T.enviado=true; guardar(); pintarTorneo(); subirVivo(T,'cerrado'); } else ev.target.disabled=false; }
   if(ev.target.id==='toBorrar'){
     if(!T.enviado && !toPideBorrar){ toPideBorrar=true; ev.target.textContent='¿Seguro? Toca otra vez'; setTimeout(()=>{toPideBorrar=false; if(ev.target.isConnected) ev.target.textContent='Descartar';},3000); return; }
-    toPideBorrar=false; E.torneo=null; guardar(); pintarTorneo(); }
+    toPideBorrar=false; if(!T.enviado && T.ver) subirVivo(T,'borrado',true); E.torneo=null; guardar(); pintarTorneo(); }
+});
+
+/* ---- Torneos en marcha (14-12-2026) ----
+   David: «me gustaría que la gente pudiera acceder al torneo» y «que los torneos se vayan guardando y puedas crear
+   otro a la vez». El que se lleva ahora sigue en E.torneo; los demás abiertos esperan en E.toOtros. Cada cambio se
+   copia a la hoja (pestaña TorneosVivos), y el enlace …#ver=XXXX lo enseña a cualquiera, sin código ni PIN y solo
+   ese torneo. Lo cambia solo quien lo lleva (o David); los demás del grupo lo ven en «Torneos en marcha». */
+const URL_APP = () => location.origin+location.pathname;
+const enlaceVer = v => URL_APP()+'#ver='+v;
+function nuevoVer(){ const a='abcdefghijkmnpqrstuvwxyz23456789', r=new Uint8Array(16);
+  if(self.crypto && crypto.getRandomValues) crypto.getRandomValues(r); else r.forEach((_,i)=>r[i]=Math.floor(Math.random()*256));
+  return Array.from(r,x=>a[x%a.length]).join(''); }
+function datosVivo(T){
+  const nombres={}; T.parejas.flat().forEach(p=>nombres[p]=nom(p));
+  const copia=JSON.parse(JSON.stringify(T)); ['subido','pendiente','errorSubir'].forEach(k=>delete copia[k]);
+  return {T:copia, nombres};
+}
+const horaMin = iso => { const x=new Date(iso); return isNaN(x)?'':x.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}); };
+function textoSubida(T){
+  if(T.errorSubir) return T.errorSubir==='pin' ? '⚠️ No se ha guardado en la hoja: vuelve a poner tu PIN.' : '⚠️ No se ha guardado en la hoja ('+esc(T.errorSubir)+'). Se vuelve a intentar con el próximo resultado.';
+  if(T.pendiente) return 'Guardando en la hoja…';
+  return T.subido ? `☁️ Guardado en la hoja a las ${horaMin(T.subido)}. Quien tenga el enlace lo ve al momento.` : '';
+}
+const SUBIR={};
+/** Copia el torneo a la hoja. Espera 1,5 s por si llegan más cambios seguidos; con «ya», al momento. */
+function subirVivo(T, estado, ya){
+  if(DEMO || !T || !E.codigo || !E.yo || !E.pin) return Promise.resolve(false);
+  if(!T.ver){ T.ver=nuevoVer(); guardar(); }
+  T.pendiente=true; if(estado) T.estadoVivo=estado;
+  clearTimeout(SUBIR[T.id]);
+  return new Promise(res=>{ SUBIR[T.id]=setTimeout(async()=>{
+    const est = T.estadoVivo || (T.enviado ? 'cerrado' : 'abierto');
+    try{ const j=await api({accion:'guardarTorneoVivo', ver:T.ver, idTorneo:T.id, estado:est, datos:datosVivo(T), por:E.yo});
+      T.pendiente=false; T.subido=j.actualizado; T.errorSubir=null; res(true); }
+    catch(e){ T.pendiente=false; T.errorSubir = e&&e.message ? (e.message==='Failed to fetch'?'sin conexión':e.message) : 'error'; res(false); }
+    finally{ guardar(); const el=$('toSubida'); if(el && E.torneo===T) el.innerHTML=textoSubida(T); }
+  }, ya?0:1500); });
+}
+async function compartirTorneo(T, b){
+  b.disabled=true; const ok=await subirVivo(T,null,true); b.disabled=false;
+  if(!ok){ toast('No se ha podido guardar en la hoja. Prueba otra vez con conexión.'); return; }
+  const txt=`🏅 ${T.nombre||'Torneo de pádel'}: parejas, horario y resultados en directo 👉 ${enlaceVer(T.ver)}`;
+  if(navigator.share){ try{ await navigator.share({text:txt}); return; }catch(e){ if(e && e.name==='AbortError') return; } }
+  window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank');
+}
+function aparcarTorneo(){ if(E.torneo && !E.torneo.enviado) (E.toOtros=E.toOtros||[]).push(E.torneo); E.torneo=null; }
+function activarTorneo(id){
+  const i=(E.toOtros||[]).findIndex(x=>x.id===id); if(i<0) return;
+  const T=E.toOtros.splice(i,1)[0]; aparcarTorneo(); E.torneo=T; guardar(); pintarTorneo(); window.scrollTo(0,0);
+}
+const nombreTorneoCorto = x => x.nombre ? esc(x.nombre) : 'Torneo del '+esc(fechaCorta(+String(x.id).slice(2)));
+function pintarListaTorneos(){
+  const el=$('toLista'); if(!el) return;
+  const mios=[E.torneo,...(E.toOtros||[])].filter(Boolean), aqui=new Set(mios.map(x=>x.ver).filter(Boolean));
+  const fuera=(E.vivos||[]).filter(v=>v.estado==='abierto' && !aqui.has(v.ver));
+  if(!mios.length && !fuera.length){ el.innerHTML=''; return; }
+  const admin=(E.admins||[]).includes(E.yo);
+  let h='<div class="card"><h2>🏅 Torneos en marcha</h2>';
+  if(mios.length) h+='<div class="chips">'+mios.map(x=>`<button class="chip ${x===E.torneo?'a':''}" data-to-act="${esc(x.id)}">${nombreTorneoCorto(x)}${x.enviado?' ✔':''}</button>`).join('')
+    +(E.torneo?'<button class="chip" id="toOtro">➕ Otro torneo</button>':'')+'</div>';
+  if(fuera.length) h+=`<p class="sub" style="margin:10px 0 6px">${mios.length?'Desde otros móviles:':'Los lleva otro móvil:'}</p>`+fuera.map(v=>`<div class="pareja-to"><span>${nombreTorneoCorto(v)} <small>· ${esc(nom(v.por))}</small></span>
+      <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><a class="btn sec peq" href="${esc(enlaceVer(v.ver))}" target="_blank" rel="noopener">👀 Ver</a>${v.por===E.yo||admin?`<button class="btn sec peq" data-to-rec="${esc(v.ver)}">📥 Llevarlo aquí</button>`:''}</span></div>`).join('');
+  el.innerHTML=h+'</div>';
+}
+/** Trae a este móvil un torneo guardado en la hoja (otro móvil, o este si se borraron los datos). */
+async function recuperarTorneo(ver, b){
+  b.disabled=true;
+  try{
+    const j=await api({accion:'verTorneo', ver}); const d=(j.torneo&&j.torneo.datos)||{}, T=d.T;
+    if(!T || !T.grupos) throw new Error('El torneo guardado está vacío');
+    Object.entries(d.nombres||{}).forEach(([id,n])=>{ if(esInvitado(id) && !(E.invitados||[]).some(i=>i.id===id)) (E.invitados=E.invitados||[]).push({id,n}); });
+    ponerJugadores(E.jugadores||[]);
+    T.ver=ver; T.subido=j.torneo.actualizado; T.pendiente=false; T.errorSubir=null;
+    aparcarTorneo(); E.torneo=T; guardar(); pintarTorneo(); window.scrollTo(0,0);
+    toast('Ya lo llevas desde este móvil. No lo toques a la vez desde el otro.');
+  }catch(e){ b.disabled=false; errorRed(e); }
+}
+$('toLista').addEventListener('click',ev=>{
+  const a=ev.target.closest('[data-to-act]'); if(a){ if(!E.torneo || a.dataset.toAct!==E.torneo.id) activarTorneo(a.dataset.toAct); return; }
+  if(ev.target.id==='toOtro'){ aparcarTorneo(); guardar(); pintarTorneo(); window.scrollTo(0,0); return; }
+  const r=ev.target.closest('[data-to-rec]'); if(r) recuperarTorneo(r.dataset.toRec, r);
 });
 
 /* ---- ficha de cada torneo y americano (03-12-2026): queda en la hoja quién ganó ---- */
@@ -2111,7 +2206,7 @@ function resumenAmericano(A){
 const limpiaNombreTo = v => String(v||'').replace(/[\u0000-\u001F\u007F<>]/g,'').replace(/\s+/g,' ').trim().slice(0,40);
 document.addEventListener('input',ev=>{ const i=ev.target.closest&&ev.target.closest('[data-nombre-to]'); if(!i) return;
   const X=i.dataset.nombreTo==='torneo'?E.torneo:E.americano; if(!X || X.enviado) return;
-  const v=limpiaNombreTo(i.value); if(v) X.nombre=v; else delete X.nombre; guardar(); });
+  const v=limpiaNombreTo(i.value); if(v) X.nombre=v; else delete X.nombre; guardar(); if(X===E.torneo) subirVivo(X); });
 /** Títulos de un jugador en torneos y americanos, para su ficha y la vitrina. */
 function titulosDe(p){
   const out=[];
@@ -2580,7 +2675,62 @@ function arrancar(){
 function codigoDelEnlace(){ const m=String(location.hash||'').match(/^#c(?:odigo)?=?([0-9]{3,8})$/i); return m?m[1]:null; }
 function limpiarEnlace(){ try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){} }
 const cEnlace = DEMO ? null : codigoDelEnlace();
-if(cEnlace){
+/* ---- Enlace de solo ver un torneo (14-12-2026): …/liga-padel/#ver=XXXX. Sin código ni PIN; solo ese torneo. ---- */
+function verDelEnlace(){ const m=String(location.hash||'').match(/^#ver=([a-z0-9]{12,24})$/); return m?m[1]:null; }
+const verEnlace = DEMO ? null : verDelEnlace();
+let visorT=null, visorPide=false;
+async function cargarVisor(){
+  if(visorPide) return; visorPide=true; $('visorEstado').textContent='Actualizando…';
+  try{
+    const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({accion:'verTorneo',ver:verEnlace})});
+    const j=await r.json(); if(!j.ok) throw new Error(j.error||'error');
+    visorT=j.torneo; pintarVisor();
+  }catch(e){
+    $('visorEstado').textContent = e && e.message==='No existe ese torneo' ? 'Este enlace no lleva a ningún torneo.' : 'Sin conexión. Enseño lo último que había.';
+    if(!visorT) $('visorMain').innerHTML='<div class="card"><p class="sub">No se ha podido cargar el torneo. Pulsa «↻ Actualizar».</p></div>';
+  }finally{ visorPide=false; }
+}
+function filaVer(T,m){
+  const hora = m.turno!=null ? `<div class="hora">${horaTurno(T.plan,m.turno)} · Pista ${m.pista}</div>` : '';
+  const g = v => v==null ? '–' : v;
+  return `${hora}<div class="amp"><div class="izq">${hecho(m)&&m.ga>m.gb?'🏅 ':''}${nomPareja(T,m.a)}</div><div class="res">${g(m.ga)}</div><div>-</div><div class="res">${g(m.gb)}</div><div>${nomPareja(T,m.b)}${hecho(m)&&m.gb>m.ga?' 🏅':''}</div></div>`;
+}
+function pintarVisor(){
+  const d=(visorT&&visorT.datos)||{}, T=d.T;
+  NOMBRE=Object.assign({}, d.nombres||{});
+  if(!T || !T.grupos){ $('visorMain').innerHTML='<div class="card"><p class="sub">Este torneo está vacío.</p></div>'; return; }
+  if(!T.plan) T.plan={pistas:2, inicio:'10:00', fin:'13:00', min:25};
+  document.title=(T.nombre||'Torneo')+' · PÁDEL FARRA';
+  $('visorTitulo').textContent='🏅 '+(T.nombre||'Torneo de pádel');
+  $('visorSub').textContent=`${T.plan.pistas} pista${T.plan.pistas>1?'s':''} · empieza ${T.plan.inicio}${T.plan.desc?' · '+T.plan.desc:''}`;
+  if(visorT.estado==='borrado'){ $('visorEstado').textContent='Torneo cancelado'; $('visorMain').innerHTML='<div class="card"><p>Quien lo llevaba lo ha borrado.</p></div>'; return; }
+  $('visorEstado').textContent=`Actualizado a las ${horaMin(visorT.actualizado)} · se actualiza solo`;
+  let h='';
+  if(T.fase!=='fin'){
+    const {ahora,sig}=enPista(T);
+    h+=`<div class="card"><h2>📍 Ahora en pista</h2>
+      ${ahora.map(([m,p])=>`<div class="pareja-to"><span><b>Pista ${p}</b> · ${nomPareja(T,m.a)} <i>vs</i> ${nomPareja(T,m.b)}</span><small>${esc(m.et||'')}</small></div>`).join('') || '<p class="sub">Esperando a que se cierre la fase de grupos.</p>'}
+      ${sig.length?`<p class="sub" style="margin:8px 0 4px">Después:</p>${sig.map(m=>`<div class="sub">· ${nomPareja(T,m.a)} vs ${nomPareja(T,m.b)} <small>(${esc(m.et||'')})</small></div>`).join('')}`:''}
+      <p class="sub" style="margin:10px 0 0">Acaba sobre las ${esc(T.plan.acaba||'')}. Si un partido se alarga, el siguiente entra en la primera pista libre.</p></div>`;
+  }
+  if(T.fase==='fin'){ const cp=campeonesTorneo(T);
+    h+=`<div class="card campeon"><div class="copa">🏆</div><b>${nomPareja(T,cp.w)}</b><div>Campeones del torneo${cp.liga?' (primeros de la liguilla)':''}</div></div>`; }
+  h += T.grupos.map(g=>{ const cl=clasifGrupo(g);
+    return `<div class="card"><h2>${T.grupos.length===1?'Todos contra todos':'Grupo '+esc(g.nombre)}</h2>
+      <table class="clas"><tr><th>#</th><th>Pareja</th><th>PJ</th><th>G</th><th style="text-align:right">Juegos</th></tr>
+      ${cl.map((x,i)=>`<tr><td>${i+1}</td><td>${nomPareja(T,x.p)}</td><td>${x.pj}</td><td>${x.pg}</td><td class="r">${x.jf}-${x.jc}</td></tr>`).join('')}</table>
+      <div style="margin-top:6px">${g.partidos.map(m=>filaVer(T,m)).join('')}</div></div>`; }).join('');
+  (T.cuadro||[]).forEach(r=>{ h+=`<div class="card"><h2>${nombreRonda(r.length)}</h2>${r.map(m=>filaVer(T,m)).join('')}</div>`; });
+  (T.conso||[]).forEach(r=>{ h+=`<div class="card"><h2>Consolación · ${nombreRonda(r.length)}</h2>${r.map(m=>filaVer(T,m)).join('')}</div>`; });
+  h+='<p class="sub" style="text-align:center;margin:4px 0 20px">Desempata: victorias, diferencia de juegos y juegos a favor. Los resultados los apunta quien lleva el torneo.</p>';
+  $('visorMain').innerHTML=h;
+}
+if(verEnlace){
+  $('visor').classList.remove('oculto'); $('visorMain').innerHTML='<div class="card"><p class="sub">Cargando el torneo…</p></div>';
+  $('visorActualizar').onclick=cargarVisor; cargarVisor();
+  setInterval(()=>{ if(!document.hidden) cargarVisor(); }, 30000);
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden) cargarVisor(); });
+} else if(cEnlace){
   limpiarEnlace(); // que el código no se quede a la vista en la barra
   if(cEnlace===E.codigo) arrancar();
   else {
