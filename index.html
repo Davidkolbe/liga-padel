@@ -1694,7 +1694,7 @@ function pintarAmericano(){
   const n=amSel.length; const opts=[]; for(let r=3;r<=Math.max(3,Math.min(9,n-1));r++) opts.push(r);
   const prev=$('amRondas').value; $('amRondas').innerHTML=opts.map(r=>`<option ${r==(prev||Math.min(7,n-1))?'selected':''}>${r}</option>`).join('');
   const pistas=Math.floor(n/4), descansan=n-pistas*4;
-  $('amInfo').textContent = n<4? 'Hacen falta al menos 4.' : `${n} jugadores · ${pistas} pista${pistas>1?'s':''}${descansan?` · descansan ${descansan} por ronda`:''}`
+  $('amInfo').textContent = n<4? 'Hacen falta al menos 4.' : `${n} jugadores · ${pistas} pista${pistas>1?'s':''}${descansan?` · descansan ${descansan} por ronda`:''}${n===8&&$('amFormato').value!=='mexicano'?'. Con 7 rondas juegas una vez con cada uno':''}`
     + ($('amFormato').value==='mexicano' ? '. Mexicano: cada ronda se monta al acabar la anterior, juntando a los que van parecidos (1.º y 4.º contra 2.º y 3.º).' : '');
   $('btnGenerar').disabled=n<4;
   $('amConfig').classList.toggle('oculto',!!E.americano);
@@ -1717,11 +1717,21 @@ function rondaMexicano(A){
   for(let j=0;j<enPista.length;j+=4){ const g=enPista.slice(j,j+4); partidos.push({a:[g[0],g[3]], b:[g[1],g[2]], pa:null}); }
   return {partidos, descansan:quietos};
 }
+/** Ronda base del americano de 8 (jugadores 0-6 y el 7 fijo); girándola 7 veces sale el reparto perfecto. */
+const AM8=[[[7,0],[1,3]],[[2,6],[4,5]]];
 $('btnGenerar').onclick=()=>{
   const jug=[...amSel], R=+$('amRondas').value, total=+$('amTotal').value;
   if($('amFormato').value==='mexicano'){
     const A={id:'am'+Date.now(),jug,total,rondas:[],enviado:false,formato:'mexicano',rondasTotal:R};
     A.rondas.push(rondaMexicano(A)); E.americano=A; guardar(); pintarAmericano(); return;
+  }
+  // 8 jugadores (17-12-2026, David): reparto fijo de 7 rondas en el que cada uno juega una vez con cada compañero
+  // y dos veces contra cada rival. Se sortea quién es quién y el orden de las rondas; con menos rondas, las primeras.
+  if(jug.length===8 && R<=7){
+    const s=[...jug].sort(()=>Math.random()-.5), orden=[0,1,2,3,4,5,6].sort(()=>Math.random()-.5);
+    const rondas=orden.slice(0,R).map(r=>{ const q=x=>x===7?s[7]:s[(x+r)%7];
+      return {partidos:AM8.map(([a,b])=>({a:a.map(q),b:b.map(q),pa:null})), descansan:[]}; });
+    E.americano={id:'am'+Date.now(),jug,total,rondas,enviado:false}; const na=limpiaNombreTo($('amNombre').value); if(na) E.americano.nombre=na; $('amNombre').value=''; guardar(); pintarAmericano(); return;
   }
   const comp={}, opp={}, desc={}; jug.forEach(p=>desc[p]=0);
   const k=(a,b)=>[a,b].sort().join('|'); const rondas=[];
