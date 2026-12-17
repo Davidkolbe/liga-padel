@@ -1764,7 +1764,12 @@ function pintarJuego(){
   const clas=[...A.jug].sort((x,y)=>pts[y]-pts[x]); const conRes=todos.filter(m=>m.pa!=null).length, jugados=todos.filter(m=>m.pa!=null && ![...m.a,...m.b].some(esInvitado)).length, conInv=conRes-jugados;
   const mex=A.formato==='mexicano', ultima=A.rondas[A.rondas.length-1];
   const otraRonda = mex && !A.enviado && A.rondas.length<A.rondasTotal && ultima && ultima.partidos.every(m=>m.pa!=null);
-  $('amJuego').innerHTML = `<div class="card"><h2>🎾 ${A.nombre?esc(A.nombre)+' · ':''}${mex?'Mexicano':'Americano'} en marcha · a ${A.total} puntos${mex?` · ronda ${A.rondas.length} de ${A.rondasTotal}`:''}</h2>
+  // enlace para seguirlo (17-12-2026, David): como el del torneo; también sube el americano que ya estaba montado
+  if(!DEMO && (!A.subido || A.pendiente) && !A.errorSubir) subirVivo(A);
+  const tarjetaEnlace = DEMO ? '' : `<div class="card"><div class="acciones" style="margin-top:0"><button class="btn peq" id="amCompartir">🔗 Enlace para seguirlo</button></div>
+    <p class="sub" style="margin:8px 0 0">Quien lo abra ve las rondas, los resultados y la clasificación al momento, sin código ni PIN. No puede tocar nada.</p>
+    <p class="sub" id="amSubida" style="margin:6px 0 0">${textoSubida(A)}</p></div>`;
+  $('amJuego').innerHTML = tarjetaEnlace + `<div class="card"><h2>🎾 ${A.nombre?esc(A.nombre)+' · ':''}${mex?'Mexicano':'Americano'} en marcha · a ${A.total} puntos${mex?` · ronda ${A.rondas.length} de ${A.rondasTotal}`:''}</h2>
     <p class="sub" style="margin:-4px 0 12px">Mete los puntos de la pareja de la izquierda; los de la otra salen solos.</p>
     ${A.rondas.map((r,ri)=>`<div class="ronda"><h3>Ronda ${ri+1}${r.descansan.length?` · descansa ${r.descansan.map(p=>esc(nom(p))).join(', ')}`:''}</h3>
       ${r.partidos.map((m,mi)=>`<div class="amp"><div class="izq">${m.a.map(p=>esc(nom(p))).join(' / ')}</div>
@@ -1786,10 +1791,11 @@ function pintarJuego(){
   </div>`;
 }
 $('amJuego').addEventListener('change',ev=>{const i=ev.target.closest('input[data-r]'); if(!i) return; const A=E.americano;
-  const v=i.value===''?null:Math.max(0,Math.min(A.total,parseInt(i.value,10)||0)); A.rondas[+i.dataset.r].partidos[+i.dataset.m].pa=v; guardar(); pintarJuego();});
+  const v=i.value===''?null:Math.max(0,Math.min(A.total,parseInt(i.value,10)||0)); A.rondas[+i.dataset.r].partidos[+i.dataset.m].pa=v; guardar(); pintarJuego(); subirVivo(A);});
 let amPideBorrar=false;
 $('amJuego').addEventListener('click',async ev=>{
-  if(ev.target.id==='amSiguiente'){ const A=E.americano; A.rondas.push(rondaMexicano(A)); guardar(); pintarJuego(); return; }
+  if(ev.target.id==='amCompartir'){ compartirTorneo(E.americano, ev.target); return; }
+  if(ev.target.id==='amSiguiente'){ const A=E.americano; A.rondas.push(rondaMexicano(A)); guardar(); pintarJuego(); subirVivo(A); return; }
   if(ev.target.id==='amEnviar'){ const A=E.americano; ev.target.disabled=true;
     const todosPs=A.rondas.flatMap(r=>r.partidos).filter(m=>m.pa!=null), ps=todosPs.filter(m=>![...m.a,...m.b].some(esInvitado));
     const resumen=resumenAmericano(A); // el podio queda en la vitrina aunque los partidos tengan invitados
@@ -1797,11 +1803,11 @@ $('amJuego').addEventListener('click',async ev=>{
       ()=>{ const base=Date.now(); ps.forEach((m,i)=>E.partidos.push({id:A.id+'_'+i,fecha:new Date(base-3600000+i*60000).toISOString(),a:m.a,b:m.b,pts:[m.pa,A.total-m.pa],estado:'ok',por:E.yo,origen:'americano'}));
             (E.torneos=E.torneos||[]).push({id:A.id,fecha:new Date().toISOString(),tipo:'americano',datos:resumen,por:E.yo}); },
       ps.length ? 'Hecho: al ranking y el podio a la vitrina.' : 'Podio guardado en la vitrina. Sus partidos tenían invitados y no cuentan para el ranking.');
-    if(ok){ A.enviado=true; guardar(); pintarAmericano(); } else ev.target.disabled=false;
+    if(ok){ A.enviado=true; guardar(); pintarAmericano(); subirVivo(A,'cerrado'); } else ev.target.disabled=false;
   }
   if(ev.target.id==='amBorrar'){ const A=E.americano;
     if(!A.enviado && !amPideBorrar){ amPideBorrar=true; ev.target.textContent='¿Seguro? Toca otra vez'; setTimeout(()=>{amPideBorrar=false; if(ev.target.isConnected) ev.target.textContent='Descartar';},3000); return; }
-    amPideBorrar=false; E.americano=null; amSel=[]; guardar(); pintarAmericano(); }
+    amPideBorrar=false; if(!A.enviado && A.ver) subirVivo(A,'borrado',true); E.americano=null; amSel=[]; guardar(); pintarAmericano(); }
 });
 
 /* ---- torneo: pistas y horario → formato; grupos + cuadro (+ consolación), en un día.
@@ -2173,7 +2179,7 @@ function nuevoVer(){ const a='abcdefghijkmnpqrstuvwxyz23456789', r=new Uint8Arra
   if(self.crypto && crypto.getRandomValues) crypto.getRandomValues(r); else r.forEach((_,i)=>r[i]=Math.floor(Math.random()*256));
   return Array.from(r,x=>a[x%a.length]).join(''); }
 function datosVivo(T){
-  const nombres={}; T.parejas.flat().forEach(p=>nombres[p]=nom(p));
+  const nombres={}; (T.jug || T.parejas.flat()).forEach(p=>nombres[p]=nom(p)); // americano (17-12-2026): T.jug
   const copia=JSON.parse(JSON.stringify(T)); ['subido','pendiente','errorSubir'].forEach(k=>delete copia[k]);
   return {T:copia, nombres};
 }
@@ -2195,13 +2201,15 @@ function subirVivo(T, estado, ya){
     try{ const j=await api({accion:'guardarTorneoVivo', ver:T.ver, idTorneo:T.id, estado:est, datos:datosVivo(T), por:E.yo});
       T.pendiente=false; T.subido=j.actualizado; T.errorSubir=null; res(true); }
     catch(e){ T.pendiente=false; T.errorSubir = e&&e.message ? (e.message==='Failed to fetch'?'sin conexión':e.message) : 'error'; res(false); }
-    finally{ guardar(); const el=$('toSubida'); if(el && E.torneo===T) el.innerHTML=textoSubida(T); }
+    finally{ guardar(); const el=$('toSubida'); if(el && E.torneo===T) el.innerHTML=textoSubida(T);
+      const ea=$('amSubida'); if(ea && E.americano===T) ea.innerHTML=textoSubida(T); }
   }, ya?0:1500); });
 }
 async function compartirTorneo(T, b){
   b.disabled=true; const ok=await subirVivo(T,null,true); b.disabled=false;
   if(!ok){ toast('No se ha podido guardar en la hoja. Prueba otra vez con conexión.'); return; }
-  const txt=`🏅 ${T.nombre||'Torneo de pádel'}: parejas, horario y resultados en directo 👉 ${enlaceVer(T.ver)}`;
+  const txt = T.jug ? `🎾 ${T.nombre||'Americano de pádel'}: rondas, resultados y clasificación en directo 👉 ${enlaceVer(T.ver)}`
+    : `🏅 ${T.nombre||'Torneo de pádel'}: parejas, horario y resultados en directo 👉 ${enlaceVer(T.ver)}`;
   if(navigator.share){ try{ await navigator.share({text:txt}); return; }catch(e){ if(e && e.name==='AbortError') return; } }
   window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank');
 }
@@ -2214,7 +2222,7 @@ const nombreTorneoCorto = x => x.nombre ? esc(x.nombre) : 'Torneo del '+esc(fech
 function pintarListaTorneos(){
   const el=$('toLista'); if(!el) return;
   const mios=[E.torneo,...(E.toOtros||[])].filter(Boolean), aqui=new Set(mios.map(x=>x.ver).filter(Boolean));
-  const fuera=(E.vivos||[]).filter(v=>v.estado==='abierto' && !aqui.has(v.ver));
+  const fuera=(E.vivos||[]).filter(v=>v.estado==='abierto' && !aqui.has(v.ver) && !/^am/.test(String(v.id))); // los americanos no se «llevan»
   if(!mios.length && !fuera.length){ el.innerHTML=''; return; }
   const admin=(E.admins||[]).includes(E.yo);
   let h='<div class="card"><h2>🏅 Torneos en marcha</h2>';
@@ -2276,7 +2284,7 @@ function resumenAmericano(A){
 const limpiaNombreTo = v => String(v||'').replace(/[\u0000-\u001F\u007F<>]/g,'').replace(/\s+/g,' ').trim().slice(0,40);
 document.addEventListener('input',ev=>{ const i=ev.target.closest&&ev.target.closest('[data-nombre-to]'); if(!i) return;
   const X=i.dataset.nombreTo==='torneo'?E.torneo:E.americano; if(!X || X.enviado) return;
-  const v=limpiaNombreTo(i.value); if(v) X.nombre=v; else delete X.nombre; guardar(); if(X===E.torneo) subirVivo(X); });
+  const v=limpiaNombreTo(i.value); if(v) X.nombre=v; else delete X.nombre; guardar(); if(X===E.torneo || X===E.americano) subirVivo(X); });
 /** Títulos de un jugador en torneos y americanos, para su ficha y la vitrina. */
 function titulosDe(p){
   const out=[];
@@ -2768,6 +2776,7 @@ function filaVer(T,m){
 function pintarVisor(){
   const d=(visorT&&visorT.datos)||{}, T=d.T;
   NOMBRE=Object.assign({}, d.nombres||{});
+  if(T && T.jug && T.rondas) return pintarVisorAm(T);
   if(!T || !T.grupos){ $('visorMain').innerHTML='<div class="card"><p class="sub">Este torneo está vacío.</p></div>'; return; }
   if(!T.plan) T.plan={pistas:2, inicio:'10:00', fin:'13:00', min:25};
   document.title=(T.nombre||'Torneo')+' · PÁDEL FARRA';
@@ -2795,8 +2804,33 @@ function pintarVisor(){
   h+='<p class="sub" style="text-align:center;margin:4px 0 20px">Desempata: victorias, diferencia de juegos y juegos a favor. Los resultados los apunta quien lleva el torneo.</p>';
   $('visorMain').innerHTML=h;
 }
+/** Visor de un americano (17-12-2026): rondas, resultados y clasificación del día. */
+function pintarVisorAm(A){
+  const mex=A.formato==='mexicano', n=A.jug.length;
+  document.title=(A.nombre||(mex?'Mexicano':'Americano'))+' · PÁDEL FARRA';
+  $('visorTitulo').textContent='🎾 '+(A.nombre||(mex?'Mexicano de pádel':'Americano de pádel'));
+  $('visorSub').textContent=`${n} jugadores · a ${A.total} puntos · ${mex?`ronda ${A.rondas.length} de ${A.rondasTotal}`:A.rondas.length+' rondas'}`;
+  if(visorT.estado==='borrado'){ $('visorEstado').textContent='Americano cancelado'; $('visorMain').innerHTML='<div class="card"><p>Quien lo llevaba lo ha borrado.</p></div>'; return; }
+  $('visorEstado').textContent=`Actualizado a las ${horaMin(visorT.actualizado)} · se actualiza solo`;
+  const {pts,pj}=puntosAm(A), clas=[...A.jug].sort((x,y)=>pts[y]-pts[x]);
+  const todos=A.rondas.flatMap(r=>r.partidos), hechos=todos.filter(m=>m.pa!=null).length;
+  const sigR=A.rondas.findIndex(r=>r.partidos.some(m=>m.pa==null));
+  const nomP = p => p.map(x=>esc(nom(x))).join(' / ');
+  let h='';
+  if(A.enviado) h+=`<div class="card campeon"><div class="copa">🏆</div><b>${esc(nom(clas[0]))}</b><div>Gana el americano con ${pts[clas[0]]} puntos</div></div>`;
+  else if(sigR>=0) h+=`<div class="card"><h2>📍 Ahora: ronda ${sigR+1}</h2>${A.rondas[sigR].partidos.map((m,i)=>`<div class="pareja-to"><span><b>Pista ${i+1}</b> · ${nomP(m.a)} <i>vs</i> ${nomP(m.b)}</span></div>`).join('')}
+    ${A.rondas[sigR].descansan.length?`<p class="sub" style="margin:8px 0 0">Descansa: ${A.rondas[sigR].descansan.map(p=>esc(nom(p))).join(', ')}</p>`:''}</div>`;
+  h+=`<div class="card"><h2>📊 Clasificación</h2><table class="clas"><tr><th>#</th><th>Jugador</th><th>PJ</th><th style="text-align:right">Puntos</th></tr>
+    ${clas.map((p,i)=>`<tr><td>${i+1}</td><td>${i===0&&hechos?'👑 ':''}${esc(nom(p))}</td><td>${pj[p]}</td><td class="r">${pts[p]}</td></tr>`).join('')}</table>
+    <p class="sub" style="margin:8px 0 0">${hechos}/${todos.length} partidos con resultado. Cada uno suma los puntos que hace su pareja.</p></div>`;
+  h+=A.rondas.map((r,ri)=>`<div class="card"><h2>Ronda ${ri+1}${r.descansan.length?` · descansa ${r.descansan.map(p=>esc(nom(p))).join(', ')}`:''}</h2>
+    ${r.partidos.map(m=>`<div class="amp"><div class="izq">${nomP(m.a)}</div><div class="res">${m.pa==null?'–':m.pa}</div><div>-</div><div class="res">${m.pa==null?'–':A.total-m.pa}</div><div>${nomP(m.b)}</div></div>`).join('')}</div>`).join('');
+  if(mex && !A.enviado && A.rondas.length<A.rondasTotal) h+='<p class="sub" style="text-align:center;margin:4px 0 8px">Mexicano: la ronda siguiente sale al acabar esta.</p>';
+  h+='<p class="sub" style="text-align:center;margin:4px 0 20px">Los resultados los apunta quien lleva el americano.</p>';
+  $('visorMain').innerHTML=h;
+}
 if(verEnlace){
-  $('visor').classList.remove('oculto'); $('visorMain').innerHTML='<div class="card"><p class="sub">Cargando el torneo…</p></div>';
+  $('visor').classList.remove('oculto'); $('visorMain').innerHTML='<div class="card"><p class="sub">Cargando…</p></div>';
   $('visorActualizar').onclick=cargarVisor; cargarVisor();
   setInterval(()=>{ if(!document.hidden) cargarVisor(); }, 30000);
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden) cargarVisor(); });
